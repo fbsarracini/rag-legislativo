@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint
+.PHONY: up down ps logs psql api status test lint migration migrate
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -27,3 +27,9 @@ test:     ## roda os testes
 lint:     ## corrige e formata o código
 	uv run ruff check --fix .
 	uv run ruff format .
+
+migration: ## gera uma migração: make migration m="create parties"
+	uv run alembic revision --autogenerate -m "$(m)"
+
+migrate:   ## aplica as migrações pendentes
+	uv run alembic upgrade head
