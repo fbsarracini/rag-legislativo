@@ -1,9 +1,12 @@
 from collections.abc import Iterator
+from datetime import date, datetime
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, Field
 
 BASE_URL = "https://dadosabertos.camara.leg.br/api/v2"
+PROPOSITION_TYPES = "PL,PEC,PLP,PDL"
 
 
 class DeputyRecord(BaseModel):
@@ -14,30 +17,56 @@ class DeputyRecord(BaseModel):
     legislature: int = Field(alias="idLegislatura")
 
 
+class PropositionRecord(BaseModel):
+    source_id: int = Field(alias="id")
+    type: str = Field(alias="siglaTipo")
+    number: int = Field(alias="numero")
+    year: int = Field(alias="ano")
+    summary: str | None = Field(alias="ementa")
+    presented_at: datetime = Field(alias="dataApresentacao")
+
+
 def create_client() -> httpx.Client:
     return httpx.Client(timeout=30, headers={"Accept": "application/json"})
 
 
-def fetch_deputies(client: httpx.Client, legislature: int) -> Iterator[DeputyRecord]:
-    """Yield every deputy record of a legislature, following the pagination."""
-    url: str | None = f"{BASE_URL}/deputados"
-    params: dict[str, str | int] | None = {
-        "idLegislatura": legislature,
-        "ordem": "ASC",
-        "ordenarPor": "nome",
-        "itens": 100,
-    }
+def _fetch_pages(
+    client: httpx.Client, path: str, params: dict[str, str | int]
+) -> Iterator[dict[str, Any]]:
+    """Yield the items of every page of an endpoint."""
+    url: str | None = f"{BASE_URL}{path}"
+    page_params: dict[str, str | int] | None = {**params, "itens": 100}
 
     while url:
-        response = client.get(url, params=params)
+        response = client.get(url, params=page_params)
         response.raise_for_status()
         payload = response.json()
-
-        for item in payload["dados"]:
-            yield DeputyRecord.model_validate(item)
+        yield from payload["dados"]
 
         # The "next" link already carries all the parameters
         url = next(
             (link["href"] for link in payload["links"] if link["rel"] == "next"), None
         )
-        params = None
+        page_params = None
+
+
+def fetch_deputies(client: httpx.Client, legislature: int) -> Iterator[DeputyRecord]:
+    """Yield every deputy record of a legislature."""
+    params = {"idLegislatura": legislature, "ordem": "ASC", "ordenarPor": "nome"}
+    for item in _fetch_pages(client, "/deputados", params):
+        yield DeputyRecord.model_validate(item)
+
+
+def fetch_propositions(
+    client: httpx.Client, start: date, end: date
+) -> Iterator[PropositionRecord]:
+    """Yield the propositions presented between two dates, both included."""
+    params = {
+        "siglaTipo": PROPOSITION_TYPES,
+        "dataApresentacaoInicio": start.isoformat(),
+        "dataApresentacaoFim": end.isoformat(),
+        "ordem": "ASC",
+        "ordenarPor": "id",
+    }
+    for item in _fetch_pages(client, "/proposicoes", params):
+        yield PropositionRecord.model_validate(item)

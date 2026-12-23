@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint migration migrate
+.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -33,3 +33,10 @@ migration: ## gera uma migração: make migration m="create parties"
 
 migrate:   ## aplica as migrações pendentes
 	uv run alembic upgrade head
+
+deputies:  ## busca e grava os deputados
+	uv run rag deputies
+
+ingest:    ## grava as proposições de um mês: make ingest month=2026-11
+	@test -n "$(month)" || { echo "Usage: make ingest month=2026-11"; exit 1; }
+	uv run rag ingest --month $(month)

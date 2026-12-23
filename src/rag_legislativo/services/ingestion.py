@@ -4,8 +4,8 @@ from collections.abc import Iterable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from rag_legislativo.db.models import Mandate, Party, Politician
-from rag_legislativo.sources.chamber import DeputyRecord
+from rag_legislativo.db.models import Mandate, Party, Politician, Proposition
+from rag_legislativo.sources.chamber import DeputyRecord, PropositionRecord
 
 CHAMBER = "chamber"
 
@@ -59,3 +59,28 @@ def save_deputies(session: Session, records: Iterable[DeputyRecord]) -> int:
             created += 1
 
     return created
+
+
+def save_propositions(session: Session, records: Iterable[PropositionRecord]) -> int:
+    """Insert or update propositions and return how many were created."""
+    by_source_id = {str(record.source_id): record for record in records}
+    query = select(Proposition).where(
+        Proposition.house == CHAMBER, Proposition.source_id.in_(by_source_id)
+    )
+
+    existing = {
+        proposition.source_id: proposition for proposition in session.scalars(query)
+    }
+
+    for source_id, record in by_source_id.items():
+        proposition = existing.get(source_id)
+        if proposition is None:
+            proposition = Proposition(house=CHAMBER, source_id=source_id)
+            session.add(proposition)
+        proposition.type = record.type
+        proposition.number = record.number
+        proposition.year = record.year
+        proposition.summary = record.summary
+        proposition.presented_on = record.presented_at.date()
+
+    return len(by_source_id) - len(existing)

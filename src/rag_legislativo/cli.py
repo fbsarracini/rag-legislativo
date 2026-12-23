@@ -1,3 +1,7 @@
+from calendar import monthrange
+from datetime import datetime
+from typing import Annotated
+
 import typer
 from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
@@ -5,8 +9,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.session import create_session
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
-from rag_legislativo.services.ingestion import save_deputies, save_parties
-from rag_legislativo.sources.chamber import create_client, fetch_deputies
+from rag_legislativo.services.ingestion import (
+    save_deputies,
+    save_parties,
+    save_propositions,
+)
+from rag_legislativo.sources.chamber import (
+    create_client,
+    fetch_deputies,
+    fetch_propositions,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -52,3 +64,24 @@ def deputies(legislature: int = 57) -> None:
     typer.echo(f"Records fetched: {len(records)}")
     typer.echo(f"New parties: {new_parties}")
     typer.echo(f"New mandates: {new_mandates}")
+
+
+@app.command()
+def ingest(
+    month: Annotated[
+        datetime, typer.Option(formats=["%Y-%m"], help="Month to ingest: 2026-11")
+    ],
+) -> None:
+    """Fetch the propositions presented in a month and save them."""
+    start = month.date()
+    end = start.replace(day=monthrange(start.year, start.month)[1])
+
+    with create_client() as client:
+        records = list(fetch_propositions(client, start, end))
+
+    with create_session() as session, session.begin():
+        created = save_propositions(session, records)
+
+    typer.echo(f"Period: {start} to {end}")
+    typer.echo(f"Records fetched: {len(records)}")
+    typer.echo(f"New propositions: {created}")
