@@ -4,6 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from rag_legislativo.config.settings import Settings
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
+from rag_legislativo.sources.chamber import create_client, fetch_deputies
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -32,3 +33,17 @@ def status() -> None:
 
     if failed:
         raise typer.Exit(code=1)
+
+
+@app.command()
+def deputies(legislature: int = 57) -> None:
+    """Fetch the deputies of a legislature and show a summary."""
+    with create_client() as client:
+        records = list(fetch_deputies(client, legislature))
+
+    unique_ids = {record.source_id for record in records}
+    typer.echo(f"Records: {len(records)}")
+    typer.echo(f"Deputies: {len(unique_ids)}")
+
+    for record in records[:5]:
+        typer.echo(f"  {record.name} ({record.party}/{record.state})")

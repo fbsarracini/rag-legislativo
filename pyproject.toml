@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.168.4",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
     "qdrant-client>=1.21.0",
@@ -24,3 +25,8 @@ rag = "rag_legislativo.cli:app"
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
