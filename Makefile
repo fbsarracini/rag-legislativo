@@ -1,0 +1,29 @@
+.PHONY: up down ps logs psql api status test lint
+
+up:       ## sobe os bancos
+	docker compose up -d
+
+down:     ## remove os contêineres e mantém os dados
+	docker compose down
+
+ps:       ## mostra se estão rodando
+	docker compose ps
+
+logs:     ## acompanha os logs (Ctrl+C sai)
+	docker compose logs -f
+
+psql:     ## abre o terminal do Postgres
+	docker compose exec postgres sh -c 'psql -U $$POSTGRES_USER -d $$POSTGRES_DB'
+
+api:      ## sobe a API em modo de desenvolvimento
+	uv run uvicorn rag_legislativo.api.main:app --reload --reload-dir src
+
+status:   ## situação do projeto
+	uv run rag status
+
+test:     ## roda os testes
+	uv run pytest -q
+
+lint:     ## corrige e formata o código
+	uv run ruff check --fix .
+	uv run ruff format .
