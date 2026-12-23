@@ -3,7 +3,9 @@ from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
 
 from rag_legislativo.config.settings import Settings
+from rag_legislativo.db.session import create_session
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
+from rag_legislativo.services.ingestion import save_deputies, save_parties
 from rag_legislativo.sources.chamber import create_client, fetch_deputies
 
 app = typer.Typer(no_args_is_help=True)
@@ -37,13 +39,16 @@ def status() -> None:
 
 @app.command()
 def deputies(legislature: int = 57) -> None:
-    """Fetch the deputies of a legislature and show a summary."""
+    """Fetch the deputies of a legislature and save."""
     with create_client() as client:
         records = list(fetch_deputies(client, legislature))
 
-    unique_ids = {record.source_id for record in records}
-    typer.echo(f"Records: {len(records)}")
-    typer.echo(f"Deputies: {len(unique_ids)}")
+    acronyms = {record.party for record in records if record.party}
 
-    for record in records[:5]:
-        typer.echo(f"  {record.name} ({record.party}/{record.state})")
+    with create_session() as session, session.begin():
+        new_parties = save_parties(session, acronyms)
+        new_mandates = save_deputies(session, records)
+
+    typer.echo(f"Records fetched: {len(records)}")
+    typer.echo(f"New parties: {new_parties}")
+    typer.echo(f"New mandates: {new_mandates}")
