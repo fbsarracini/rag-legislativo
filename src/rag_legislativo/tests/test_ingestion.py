@@ -1,13 +1,21 @@
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from rag_legislativo.db.models import Base, Mandate, Politician, Proposition
+from rag_legislativo.db.models import Authorship, Base, Mandate, Politician, Proposition
 from rag_legislativo.services.ingestion import (
     normalize_name,
+    pending_authors,
+    politician_ids_by_source,
+    save_authors,
     save_deputies,
     save_propositions,
 )
-from rag_legislativo.sources.chamber import DeputyRecord, PropositionRecord
+from rag_legislativo.sources.chamber import (
+    BASE_URL,
+    AuthorRecord,
+    DeputyRecord,
+    PropositionRecord,
+)
 
 
 def record(id: int, name: str, party: str, legislature: int = 57) -> DeputyRecord:
@@ -65,3 +73,38 @@ def test_save_propositions_updates_instead_of_duplicating():
         saved = session.scalars(select(Proposition)).one()
         assert saved.summary == "New summary"
         assert saved.presented_on.isoformat() == "2026-11-02"
+
+
+def author(uri: str, name: str, order: int, proposer: int) -> AuthorRecord:
+    return AuthorRecord(
+        uri=f"{BASE_URL}{uri}", nome=name, ordemAssinatura=order, proponente=proposer
+    )
+
+
+def test_save_authors_links_deputies_and_reports_the_others():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    records = [
+        author("/deputados/2", "Bia", order=2, proposer=0),
+        author("/deputados/1", "Ana", order=1, proposer=1),
+        author("/orgaos/78", "Senado Federal", order=3, proposer=0),
+    ]
+
+    with Session(engine) as session:
+        save_deputies(session, [record(1, "Ana", "PT"), record(2, "Bia", "PL")])
+        save_propositions(session, [proposition(1, "Summary")])
+        session.commit()
+        politician_ids = politician_ids_by_source(session)
+        [saved] = pending_authors(session)
+
+        # Saving twice must not duplicate
+        for _ in range(2):
+            assert save_authors(saved, records, politician_ids) == ["Senado Federal"]
+            session.commit()
+
+        assert pending_authors(session) == []
+        assert session.scalar(select(func.count()).select_from(Authorship)) == 2
+        proposer = session.scalars(
+            select(Authorship).where(Authorship.is_proposer)
+        ).one()
+        assert proposer.politician_id == politician_ids["1"]

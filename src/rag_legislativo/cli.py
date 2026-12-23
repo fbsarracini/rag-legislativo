@@ -2,6 +2,7 @@ from calendar import monthrange
 from datetime import datetime
 from typing import Annotated
 
+import httpx
 import typer
 from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
@@ -10,12 +11,16 @@ from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.session import create_session
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
 from rag_legislativo.services.ingestion import (
+    pending_authors,
+    politician_ids_by_source,
+    save_authors,
     save_deputies,
     save_parties,
     save_propositions,
 )
 from rag_legislativo.sources.chamber import (
     create_client,
+    fetch_authors,
     fetch_deputies,
     fetch_propositions,
 )
@@ -85,3 +90,32 @@ def ingest(
     typer.echo(f"Period: {start} to {end}")
     typer.echo(f"Records fetched: {len(records)}")
     typer.echo(f"New propositions: {created}")
+
+
+@app.command()
+def authors(limit: int | None = None) -> None:
+    """Fetch the authors of the propositions that do not have them yet."""
+    saved = 0
+    failed = 0
+    not_found: set[str] = set()
+
+    with create_client() as client, create_session() as session:
+        politician_ids = politician_ids_by_source(session)
+        propositions = pending_authors(session)[:limit]
+
+        with typer.progressbar(propositions, label="Authors") as progress:
+            for proposition in progress:
+                try:
+                    records = fetch_authors(client, proposition.source_id)
+                except httpx.HTTPError:
+                    failed += 1
+                    continue
+                not_found.update(save_authors(proposition, records, politician_ids))
+                session.commit()
+                saved += 1
+
+    typer.echo(f"Propositions updated: {saved}")
+    typer.echo(f"Failed (run again to retry): {failed}")
+    typer.echo(f"Authors that are not known deputies: {len(not_found)}")
+    for name in sorted(not_found)[:10]:
+        typer.echo(f"  {name}")

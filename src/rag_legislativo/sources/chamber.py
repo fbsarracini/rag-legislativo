@@ -26,6 +26,20 @@ class PropositionRecord(BaseModel):
     presented_at: datetime = Field(alias="dataApresentacao")
 
 
+class AuthorRecord(BaseModel):
+    uri: str | None
+    name: str = Field(alias="nome")
+    signature_order: int = Field(alias="ordemAssinatura")
+    is_proposer: bool = Field(alias="proponente")
+
+    @property
+    def deputy_id(self) -> str | None:
+        """Id of the deputy, or None when the author is a senator, committee, etc."""
+        if self.uri and "/deputados/" in self.uri:
+            return self.uri.rsplit("/", 1)[-1]
+        return None
+
+
 def create_client() -> httpx.Client:
     return httpx.Client(timeout=30, headers={"Accept": "application/json"})
 
@@ -70,3 +84,10 @@ def fetch_propositions(
     }
     for item in _fetch_pages(client, "/proposicoes", params):
         yield PropositionRecord.model_validate(item)
+
+
+def fetch_authors(client: httpx.Client, proposition_id: str) -> list[AuthorRecord]:
+    """Return everyone who signed a proposition."""
+    response = client.get(f"{BASE_URL}/proposicoes/{proposition_id}/autores")
+    response.raise_for_status()
+    return [AuthorRecord.model_validate(item) for item in response.json()["dados"]]

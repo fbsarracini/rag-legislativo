@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
-from sqlalchemy import DateTime, String, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rag_legislativo.db.models.base import Base
 
@@ -18,9 +18,28 @@ class Proposition(Base):
     year: Mapped[int]
     summary: Mapped[str | None]
     presented_on: Mapped[date] = mapped_column(index=True)
+    authors_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    authorships: Mapped[list["Authorship"]] = relationship(
+        back_populates="proposition", cascade="all, delete-orphan"
+    )
+
+
+class Authorship(Base):
+    __tablename__ = "authorships"
+
+    proposition_id: Mapped[int] = mapped_column(
+        ForeignKey("propositions.id"), primary_key=True
+    )
+    politician_id: Mapped[int] = mapped_column(
+        ForeignKey("politicians.id"), primary_key=True, index=True
+    )
+    signature_order: Mapped[int]
+    is_proposer: Mapped[bool]
+
+    proposition: Mapped[Proposition] = relationship(back_populates="authorships")

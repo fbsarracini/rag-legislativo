@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest
+.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -40,3 +40,6 @@ deputies:  ## busca e grava os deputados
 ingest:    ## grava as proposições de um mês: make ingest month=2026-11
 	@test -n "$(month)" || { echo "Usage: make ingest month=2026-11"; exit 1; }
 	uv run rag ingest --month $(month)
+
+authors:   ## busca os autores dos projetos pendentes
+	uv run rag authors

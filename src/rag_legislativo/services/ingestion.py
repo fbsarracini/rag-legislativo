@@ -1,11 +1,22 @@
 import unicodedata
 from collections.abc import Iterable
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from rag_legislativo.db.models import Mandate, Party, Politician, Proposition
-from rag_legislativo.sources.chamber import DeputyRecord, PropositionRecord
+from rag_legislativo.db.models import (
+    Authorship,
+    Mandate,
+    Party,
+    Politician,
+    Proposition,
+)
+from rag_legislativo.sources.chamber import (
+    AuthorRecord,
+    DeputyRecord,
+    PropositionRecord,
+)
 
 CHAMBER = "chamber"
 
@@ -84,3 +95,55 @@ def save_propositions(session: Session, records: Iterable[PropositionRecord]) ->
         proposition.presented_on = record.presented_at.date()
 
     return len(by_source_id) - len(existing)
+
+
+def pending_authors(session: Session) -> list[Proposition]:
+    """Return the propositions whose authors were not fetched yet."""
+    query = (
+        select(Proposition)
+        .where(Proposition.house == CHAMBER, Proposition.authors_fetched_at.is_(None))
+        .order_by(Proposition.presented_on, Proposition.id)
+    )
+
+    return list(session.scalars(query))
+
+
+def politician_ids_by_source(session: Session) -> dict[str, int]:
+    """Map the Chamber id of each deputy to our politician id."""
+    query = select(Mandate.source_id, Mandate.politician_id).where(
+        Mandate.house == CHAMBER
+    )
+    return {
+        source_id: politician_id for source_id, politician_id in session.execute(query)
+    }
+
+
+def save_authors(
+    proposition: Proposition,
+    records: Iterable[AuthorRecord],
+    politician_ids: dict[str, int],
+) -> list[str]:
+    """Link a proposition to its authors and return the names that were not found."""
+    current = {
+        authorship.politician_id: authorship for authorship in proposition.authorships
+    }
+    authorships: dict[int, Authorship] = {}
+    not_found = []
+
+    for record in records:
+        politician_id = (
+            politician_ids.get(record.deputy_id) if record.deputy_id else None
+        )
+        if politician_id is None:
+            not_found.append(record.name)
+            continue
+        authorship = current.get(politician_id) or Authorship(
+            politician_id=politician_id
+        )
+        authorship.signature_order = record.signature_order
+        authorship.is_proposer = record.is_proposer
+        authorships[politician_id] = authorship
+
+    proposition.authorships = list(authorships.values())
+    proposition.authors_fetched_at = datetime.now(UTC)
+    return not_found
