@@ -34,6 +34,7 @@ class Proposition(Base):
     text_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     details_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     authors_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    index_fingerprint: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh texts sync parties
+.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh texts sync parties index
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -56,4 +56,7 @@ texts:     ## baixa os PDFs pendentes e extrai o texto
 parties:   ## busca o histórico de partidos dos deputados
 	uv run rag parties
 
-sync: ingest authors details texts parties ## faz tudo de um mês: make sync month=2026-11
+index:     ## envia ao Qdrant o que é novo ou mudou
+	uv run rag index
+
+sync: ingest authors details texts parties index ## faz tudo de um mês: make sync month=2026-11

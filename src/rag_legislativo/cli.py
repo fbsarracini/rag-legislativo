@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated
 
 import typer
+from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -197,3 +198,63 @@ def parties(limit: int | None = None, max_age_days: int = 20) -> None:
         session.commit()
 
     typer.echo(f"Authors without a party on the date: {missing}")
+
+
+@app.command()
+def index(limit: int | None = None, reindex: bool = False) -> None:
+    """Send the new and changed propositions to Qdrant."""
+    from rag_legislativo.embeddings.dense import DenseEmbedder
+    from rag_legislativo.indexing.chunking import SemanticChunker
+    from rag_legislativo.indexing.indexer import Indexer
+    from rag_legislativo.search.store import ChunkStore
+
+    settings = Settings()
+    embedder = DenseEmbedder(settings.embedding_model)
+    typer.echo(f"Model loaded on: {embedder.device}")
+
+    store = ChunkStore(QdrantClient(url=settings.qdrant_url))
+    store.prepare(dimension=embedder.embed(["test"]).shape[1])
+    total_chunks = 0
+
+    with create_session() as session:
+        chunker = SemanticChunker(embedder.embed, embedder.count_tokens)
+        indexer = Indexer(session, chunker, embedder.embed, store)
+
+        def save(proposition: Proposition) -> None:
+            nonlocal total_chunks
+            total_chunks += indexer.index(proposition)
+
+        run_batch(session, indexer.pending(reindex)[:limit], "Index", save)
+
+    store.activate()
+    typer.echo(f"Chunks written: {total_chunks}")
+
+
+@app.command()
+def search(
+    question: str,
+    party: str | None = None,
+    politician_id: int | None = None,
+    type: str | None = None,
+    year: int | None = None,
+    limit: int = 5,
+) -> None:
+    """Search the chunks by meaning, with optional filters."""
+    from rag_legislativo.embeddings.dense import DenseEmbedder
+    from rag_legislativo.search.filters import SearchFilters
+    from rag_legislativo.search.store import ChunkStore
+
+    settings = Settings()
+    embedder = DenseEmbedder(settings.embedding_model)
+    store = ChunkStore(QdrantClient(url=settings.qdrant_url))
+    filters = SearchFilters(
+        party=party, politician_id=politician_id, type=type, year=year
+    )
+    [vector] = embedder.embed([question])
+
+    for point in store.search_dense(vector.tolist(), filters.to_qdrant(), limit):
+        chunk = point.payload
+        parties = ", ".join(chunk["proposer_parties"]) or "-"
+        title = f"{chunk['type']} {chunk['number']}/{chunk['year']}"
+        typer.echo(f"[{point.score:.3f}] {title} ({parties}, {chunk['section']})")
+        typer.echo(f"  {' '.join(chunk['text'].split())[:250]}\n")
