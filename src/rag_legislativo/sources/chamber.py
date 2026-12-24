@@ -51,7 +51,9 @@ class DetailsRecord(BaseModel):
 
 
 def create_client() -> httpx.Client:
-    return httpx.Client(timeout=30, headers={"Accept": "application/json"})
+    return httpx.Client(
+        timeout=30, follow_redirects=True, headers={"Accept": "application/json"}
+    )
 
 
 def _fetch_pages(
@@ -108,3 +110,10 @@ def fetch_details(client: httpx.Client, proposition_id: str) -> DetailsRecord:
     response = client.get(f"{BASE_URL}/proposicoes/{proposition_id}")
     response.raise_for_status()
     return DetailsRecord.model_validate(response.json()["dados"])
+
+
+def download_file(client: httpx.Client, url: str) -> bytes:
+    """Download a file and return its content."""
+    response = client.get(url, headers={"Accept": "*/*"})
+    response.raise_for_status()
+    return response.content

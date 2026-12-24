@@ -1,6 +1,7 @@
 import unicodedata
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from hashlib import sha256
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,7 +12,9 @@ from rag_legislativo.db.models import (
     Party,
     Politician,
     Proposition,
+    TextStatus,
 )
+from rag_legislativo.services.pdf import extract_text
 from rag_legislativo.sources.chamber import (
     AuthorRecord,
     DeputyRecord,
@@ -20,6 +23,7 @@ from rag_legislativo.sources.chamber import (
 )
 
 CHAMBER = "chamber"
+MIN_TEXT_LENGTH = 200
 
 
 def normalize_name(name: str) -> str:
@@ -166,5 +170,41 @@ def save_details(proposition: Proposition, record: DetailsRecord) -> None:
     updated_at = record.status.updated_at
     proposition.status = record.status.description
     proposition.status_date = updated_at.date() if updated_at else None
-    proposition.full_text_url = record.full_text_url or None
+    if proposition.full_text_url != (record.full_text_url or None):
+        proposition.full_text_url = record.full_text_url or None
+        proposition.text_fetched_at = None  # the file changed: extract it again
     proposition.details_fetched_at = datetime.now(UTC)
+
+
+def pending_texts(session: Session) -> list[Proposition]:
+    """Return the propositions that have a file but were not extracted yet."""
+    query = (
+        select(Proposition)
+        .where(
+            Proposition.full_text_url.is_not(None),
+            Proposition.text_fetched_at.is_(None),
+        )
+        .order_by(Proposition.id)
+    )
+    return list(session.scalars(query))
+
+
+def save_text(proposition: Proposition, content: bytes) -> None:
+    """Extract the text of a PDF and store it with its status."""
+    proposition.text_fetched_at = datetime.now(UTC)
+    proposition.full_text = None
+    proposition.text_hash = None
+
+    try:
+        text = extract_text(content)
+    except Exception:  # noqa: BLE001 - a broken PDF can raise anything and must not stop the batch
+        proposition.text_status = TextStatus.INVALID
+        return
+
+    if len(text) < MIN_TEXT_LENGTH:
+        proposition.text_status = TextStatus.SCANNED
+        return
+
+    proposition.full_text = text
+    proposition.text_hash = sha256(text.encode()).hexdigest()
+    proposition.text_status = TextStatus.EXTRACTED

@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
+    "pypdf>=7.4.2",
     "qdrant-client>=1.21.0",
     "sqlalchemy>=2.1.10",
     "typer>=0.29.5",

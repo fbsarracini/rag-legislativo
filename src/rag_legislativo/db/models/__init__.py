@@ -1,6 +1,14 @@
 from rag_legislativo.db.models.base import Base
 from rag_legislativo.db.models.party import Party
 from rag_legislativo.db.models.politician import Mandate, Politician
-from rag_legislativo.db.models.proposition import Authorship, Proposition
+from rag_legislativo.db.models.proposition import Authorship, Proposition, TextStatus
 
-__all__ = ["Authorship", "Base", "Mandate", "Party", "Politician", "Proposition"]
+__all__ = [
+    "Authorship",
+    "Base",
+    "Mandate",
+    "Party",
+    "Politician",
+    "Proposition",
+    "TextStatus",
+]

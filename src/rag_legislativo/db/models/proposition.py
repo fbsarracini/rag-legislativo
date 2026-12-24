@@ -1,9 +1,16 @@
 from datetime import date, datetime
+from enum import StrEnum
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rag_legislativo.db.models.base import Base
+
+
+class TextStatus(StrEnum):
+    EXTRACTED = "extracted"
+    SCANNED = "scanned"
+    INVALID = "invalid"
 
 
 class Proposition(Base):
@@ -21,6 +28,10 @@ class Proposition(Base):
     status: Mapped[str | None]
     status_date: Mapped[date | None]
     full_text_url: Mapped[str | None]
+    full_text: Mapped[str | None] = mapped_column(deferred=True)
+    text_hash: Mapped[str | None] = mapped_column(String(64))
+    text_status: Mapped[str | None] = mapped_column(String(20))
+    text_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     details_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     authors_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
