@@ -13,6 +13,8 @@ from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Politician, Proposition
 from rag_legislativo.db.session import create_session
 from rag_legislativo.indexing.paragraphs import split_paragraphs
+from rag_legislativo.search.filters import SearchFilters
+from rag_legislativo.search.store import ChunkStore, SearchMode
 from rag_legislativo.services import affiliations, ingestion
 from rag_legislativo.services.cleaning import remove_noise
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
@@ -206,7 +208,6 @@ def index(limit: int | None = None, reindex: bool = False) -> None:
     from rag_legislativo.embeddings.dense import DenseEmbedder
     from rag_legislativo.indexing.chunking import SemanticChunker
     from rag_legislativo.indexing.indexer import Indexer
-    from rag_legislativo.search.store import ChunkStore
 
     settings = Settings()
     embedder = DenseEmbedder(settings.embedding_model)
@@ -225,9 +226,15 @@ def index(limit: int | None = None, reindex: bool = False) -> None:
             total_chunks += indexer.index(proposition)
 
         run_batch(session, indexer.pending(reindex)[:limit], "Index", save)
+        remaining = len(indexer.pending())
 
-    store.activate()
     typer.echo(f"Chunks written: {total_chunks}")
+    if remaining:
+        typer.echo(
+            f"Still pending: {remaining}. The search keeps using the previous version."
+        )
+    else:
+        store.activate()
 
 
 @app.command()
@@ -237,12 +244,12 @@ def search(
     politician_id: int | None = None,
     type: str | None = None,
     year: int | None = None,
+    mode: SearchMode = SearchMode.HYBRID,
     limit: int = 5,
+    per_proposition: int = 1,
 ) -> None:
-    """Search the chunks by meaning, with optional filters."""
+    """Search the chunks, with optional filters. Modes: dense, sparse or hybrid."""
     from rag_legislativo.embeddings.dense import DenseEmbedder
-    from rag_legislativo.search.filters import SearchFilters
-    from rag_legislativo.search.store import ChunkStore
 
     settings = Settings()
     embedder = DenseEmbedder(settings.embedding_model)
@@ -252,7 +259,10 @@ def search(
     )
     [vector] = embedder.embed([question])
 
-    for point in store.search_dense(vector.tolist(), filters.to_qdrant(), limit):
+    points = store.search(
+        question, vector.tolist(), filters.to_qdrant(), mode, limit, per_proposition
+    )
+    for point in points:
         chunk = point.payload
         parties = ", ".join(chunk["proposer_parties"]) or "-"
         title = f"{chunk['type']} {chunk['number']}/{chunk['year']}"

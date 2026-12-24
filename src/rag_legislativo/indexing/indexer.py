@@ -112,6 +112,6 @@ class Indexer:
         ]
 
         vectors = self.embed(texts).tolist() if texts else []
-        self.store.replace(proposition.id, payloads, vectors)
+        self.store.replace(proposition.id, payloads, texts, vectors)
         proposition.index_fingerprint = self.fingerprint(proposition)
         return len(chunks)

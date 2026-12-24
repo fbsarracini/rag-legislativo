@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,8 @@ from rag_legislativo.db.models import (
 from rag_legislativo.indexing.chunking import SemanticChunker
 from rag_legislativo.indexing.indexer import Indexer
 from rag_legislativo.search.filters import SearchFilters
-from rag_legislativo.search.store import COLLECTION, ChunkStore
+from rag_legislativo.search.sparse import bm25_document
+from rag_legislativo.search.store import COLLECTION, ChunkStore, SearchMode
 
 NOW = datetime.now(UTC)
 SCHOOL = [1.0, 0.1]
@@ -28,10 +29,17 @@ def fake_embed(texts: Sequence[str]) -> np.ndarray:
     return np.array([[1.0, 0.1] if "escola" in text else [0.1, 1.0] for text in texts])
 
 
+def fake_sparse(text: str) -> models.SparseVector:
+    """Pretend to be BM25: one position for each word that the tests use."""
+    words = ["escola", "cria", "reforma"]
+    found = [index for index, word in enumerate(words) if word in text.lower()]
+    return models.SparseVector(indices=found, values=[1.0] * len(found))
+
+
 @pytest.fixture
 def store() -> ChunkStore:
     # Qdrant has a small version that runs in memory, made for tests
-    store = ChunkStore(QdrantClient(":memory:"))
+    store = ChunkStore(QdrantClient(":memory:"), fake_sparse)
     store.prepare(dimension=2)
     store.activate()
     return store
@@ -129,7 +137,7 @@ def test_indexing_again_replaces_the_old_chunks(indexer, store, session):
 )
 def test_filters(indexer, store, filters, expected):
     index_all(indexer)
-    points = store.search_dense(SCHOOL, filters.to_qdrant(), limit=10)
+    points = store.search("escola", SCHOOL, filters.to_qdrant())
     assert {point.payload["proposition_id"] for point in points} == expected
 
 
@@ -140,8 +148,29 @@ def test_broadcast_licenses_are_hidden_unless_requested(indexer, store, session)
     index_all(indexer)
 
     def found(filters: SearchFilters) -> set[int]:
-        points = store.search_dense(SCHOOL, filters.to_qdrant(), limit=10)
+        points = store.search("escola", SCHOOL, filters.to_qdrant())
         return {point.payload["proposition_id"] for point in points}
 
     assert found(SearchFilters()) == {2}
     assert found(SearchFilters(include_broadcast_licenses=True)) == {1, 2}
+
+
+def test_each_proposition_appears_once_unless_requested(indexer, store):
+    index_all(indexer)
+    assert len(store.search("escola", SCHOOL)) == 2
+    assert len(store.search("escola", SCHOOL, per_proposition=2)) == 4
+
+
+@pytest.mark.parametrize("mode", [SearchMode.SPARSE, SearchMode.HYBRID])
+def test_exact_words_decide_when_the_meaning_is_the_same(indexer, store, mode):
+    # For the fake dense model, both propositions are identical
+    index_all(indexer)
+    for word, expected in [("cria", 1), ("reforma", 2)]:
+        [first, *_] = store.search(word, SCHOOL, mode=mode)
+        assert first.payload["proposition_id"] == expected
+
+
+def test_bm25_treats_law_numbers_with_and_without_dot_as_the_same():
+    assert bm25_document("Lei nº 9.504, de 1997").text == "Lei nº 9504, de 1997"
+    assert bm25_document("R$ 1.250.000,00").text == "R$ 1250000,00"
+    assert bm25_document("em 10.11.2026").text == "em 10.11.2026"
