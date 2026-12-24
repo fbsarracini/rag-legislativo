@@ -1,6 +1,7 @@
 from calendar import monthrange
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -13,7 +14,9 @@ from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Politician, Proposition
 from rag_legislativo.db.session import create_session
 from rag_legislativo.indexing.paragraphs import split_paragraphs
+from rag_legislativo.search.evaluation import load_cases, recall, reciprocal_rank
 from rag_legislativo.search.filters import SearchFilters
+from rag_legislativo.search.question import format_law_numbers
 from rag_legislativo.search.store import ChunkStore, SearchMode
 from rag_legislativo.services import affiliations, ingestion
 from rag_legislativo.services.cleaning import remove_noise
@@ -205,12 +208,14 @@ def parties(limit: int | None = None, max_age_days: int = 20) -> None:
 @app.command()
 def index(limit: int | None = None, reindex: bool = False) -> None:
     """Send the new and changed propositions to Qdrant."""
+    from rag_legislativo.embeddings.colbert import ColbertEmbedder
     from rag_legislativo.embeddings.dense import DenseEmbedder
     from rag_legislativo.indexing.chunking import SemanticChunker
     from rag_legislativo.indexing.indexer import Indexer
 
     settings = Settings()
     embedder = DenseEmbedder(settings.embedding_model)
+    colbert = ColbertEmbedder(embedder.model, settings.embedding_model)
     typer.echo(f"Model loaded on: {embedder.device}")
 
     store = ChunkStore(QdrantClient(url=settings.qdrant_url))
@@ -219,7 +224,7 @@ def index(limit: int | None = None, reindex: bool = False) -> None:
 
     with create_session() as session:
         chunker = SemanticChunker(embedder.embed, embedder.count_tokens)
-        indexer = Indexer(session, chunker, embedder.embed, store)
+        indexer = Indexer(session, chunker, embedder.embed, colbert.embed, store)
 
         def save(proposition: Proposition) -> None:
             nonlocal total_chunks
@@ -244,13 +249,15 @@ def search(
     politician_id: int | None = None,
     type: str | None = None,
     year: int | None = None,
-    mode: SearchMode = SearchMode.HYBRID,
+    mode: SearchMode = SearchMode.RERANK,
     limit: int = 5,
     per_proposition: int = 1,
 ) -> None:
-    """Search the chunks, with optional filters. Modes: dense, sparse or hybrid."""
+    """Search the chunks, with optional filters. Modes: dense, sparse, hybrid or rerank."""
+    from rag_legislativo.embeddings.colbert import ColbertEmbedder
     from rag_legislativo.embeddings.dense import DenseEmbedder
 
+    question = format_law_numbers(question)
     settings = Settings()
     embedder = DenseEmbedder(settings.embedding_model)
     store = ChunkStore(QdrantClient(url=settings.qdrant_url))
@@ -258,9 +265,18 @@ def search(
         party=party, politician_id=politician_id, type=type, year=year
     )
     [vector] = embedder.embed([question])
+    [tokens] = ColbertEmbedder(embedder.model, settings.embedding_model).embed(
+        [question]
+    )
 
     points = store.search(
-        question, vector.tolist(), filters.to_qdrant(), mode, limit, per_proposition
+        question,
+        vector.tolist(),
+        tokens.tolist(),
+        filters.to_qdrant(),
+        mode,
+        limit,
+        per_proposition,
     )
     for point in points:
         chunk = point.payload
@@ -268,3 +284,42 @@ def search(
         title = f"{chunk['type']} {chunk['number']}/{chunk['year']}"
         typer.echo(f"[{point.score:.3f}] {title} ({parties}, {chunk['section']})")
         typer.echo(f"  {' '.join(chunk['text'].split())[:250]}\n")
+
+
+@app.command()
+def evaluate(path: Path = Path("evaluation/questions.json"), limit: int = 10) -> None:
+    """Compare the search modes using questions with known answers."""
+    from rag_legislativo.embeddings.colbert import ColbertEmbedder
+    from rag_legislativo.embeddings.dense import DenseEmbedder
+
+    settings = Settings()
+    embedder = DenseEmbedder(settings.embedding_model)
+    colbert = ColbertEmbedder(embedder.model, settings.embedding_model)
+    store = ChunkStore(QdrantClient(url=settings.qdrant_url))
+
+    cases = load_cases(path)
+    questions = [format_law_numbers(case.question) for case in cases]
+    vectors = embedder.embed(questions).tolist()
+    tokens = [matrix.tolist() for matrix in colbert.embed(questions)]
+    filters = SearchFilters().to_qdrant()
+
+    typer.echo(f"\n{'mode':<10}{'recall@' + str(limit):>12}{'MRR':>8}")
+    for mode in SearchMode:
+        recalls, ranks, problems = [], [], []
+        for case, question, vector, matrix in zip(
+            cases, questions, vectors, tokens, strict=True
+        ):
+            points = store.search(question, vector, matrix, filters, mode, limit)
+            found = [
+                f"{point.payload['type']} {point.payload['number']}/{point.payload['year']}"
+                for point in points
+            ]
+            recalls.append(recall(found, case.relevant))
+            ranks.append(reciprocal_rank(found, case.relevant))
+            if ranks[-1] < 1:
+                problems.append(f"    not first ({ranks[-1]:.2f}): {case.question}")
+
+        mean_recall, mean_rank = sum(recalls) / len(cases), sum(ranks) / len(cases)
+        typer.echo(f"{mode.value:<10}{mean_recall:>12.2f}{mean_rank:>8.2f}")
+        for problem in problems:
+            typer.echo(problem)

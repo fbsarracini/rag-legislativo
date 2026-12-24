@@ -1,6 +1,8 @@
 import json
+from collections.abc import Callable, Sequence
 from hashlib import sha256
 
+import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -12,6 +14,8 @@ from rag_legislativo.services.cleaning import is_broadcast_license
 # Change this number when the cleaning, the chunking or the header changes
 INDEX_VERSION = 2
 
+TokenEmbedder = Callable[[Sequence[str]], list[np.ndarray]]
+
 
 class Indexer:
     """Turn propositions of Postgres into searchable chunks in Qdrant."""
@@ -21,11 +25,13 @@ class Indexer:
         session: Session,
         chunker: SemanticChunker,
         embed: Embedder,
+        embed_tokens: TokenEmbedder,
         store: ChunkStore,
     ):
         self.session = session
         self.chunker = chunker
         self.embed = embed
+        self.embed_tokens = embed_tokens
         self.store = store
         self.parties = dict(session.execute(select(Party.id, Party.acronym)).all())
         # When there are many mandates, the most recent one wins
@@ -111,7 +117,12 @@ class Indexer:
             for chunk in chunks
         ]
 
-        vectors = self.embed(texts).tolist() if texts else []
-        self.store.replace(proposition.id, payloads, texts, vectors)
+        dense = self.embed(texts).tolist() if texts else []
+        # Four decimal places are enough to compare, and make the request 3 times smaller
+        colbert = [
+            np.round(matrix.astype(np.float64), 4).tolist()
+            for matrix in self.embed_tokens(texts)
+        ]
+        self.store.replace(proposition.id, payloads, texts, dense, colbert)
         proposition.index_fingerprint = self.fingerprint(proposition)
         return len(chunks)

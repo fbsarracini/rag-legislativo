@@ -7,9 +7,11 @@ from qdrant_client import QdrantClient, models
 from rag_legislativo.search.sparse import bm25_document
 
 ALIAS = "proposition_chunks"
-COLLECTION = f"{ALIAS}_v2"
+COLLECTION = f"{ALIAS}_v3"
 
 CANDIDATES = 100
+RERANK_CANDIDATES = 50
+POINTS_PER_REQUEST = 2
 RRF_K = 60
 
 SparseEncoder = Callable[[str], models.Document | models.SparseVector]
@@ -36,6 +38,7 @@ class SearchMode(StrEnum):
     DENSE = "dense"
     SPARSE = "sparse"
     HYBRID = "hybrid"
+    RERANK = "rerank"
 
 
 def match(field: str, value: int | str) -> models.FieldCondition:
@@ -60,7 +63,19 @@ class ChunkStore:
             vectors_config={
                 "dense": models.VectorParams(
                     size=dimension, distance=models.Distance.COSINE
-                )
+                ),
+                # One vector per token: big, so it stays on disk, in half precision and
+                # without an index (m=0), because it only reorders the finalists
+                "colbert": models.VectorParams(
+                    size=dimension,
+                    distance=models.Distance.COSINE,
+                    multivector_config=models.MultiVectorConfig(
+                        comparator=models.MultiVectorComparator.MAX_SIM
+                    ),
+                    hnsw_config=models.HnswConfigDiff(m=0),
+                    datatype=models.Datatype.FLOAT16,
+                    on_disk=True,
+                ),
             },
             # IDF: rare words, like a law number, are worth more than common ones
             sparse_vectors_config={
@@ -96,19 +111,29 @@ class ChunkStore:
         payloads: Sequence[dict],
         texts: Sequence[str],
         dense: Sequence[Sequence[float]],
+        colbert: Sequence[Sequence[Sequence[float]]],
     ) -> None:
         """Write the chunks of a proposition and remove the ones left from an older version."""
         # The same proposition and position always get the same id, so writing again overwrites
         points = [
             models.PointStruct(
                 id=str(uuid5(NAMESPACE_URL, f"{proposition_id}:{payload['position']}")),
-                vector={"dense": list(vector), "sparse": self.encode_sparse(text)},
+                vector={
+                    "dense": vector,
+                    "sparse": self.encode_sparse(text),
+                    "colbert": matrix,
+                },
                 payload=payload,
             )
-            for payload, text, vector in zip(payloads, texts, dense, strict=True)
+            for payload, text, vector, matrix in zip(
+                payloads, texts, dense, colbert, strict=True
+            )
         ]
-        if points:
-            self.client.upsert(COLLECTION, points, wait=True)
+        # Small requests: the ColBERT vectors of a long text would pass the size limit
+        for start in range(0, len(points), POINTS_PER_REQUEST):
+            self.client.upsert(
+                COLLECTION, points[start : start + POINTS_PER_REQUEST], wait=True
+            )
         self.client.delete(
             COLLECTION,
             models.Filter(
@@ -126,23 +151,31 @@ class ChunkStore:
         self,
         text: str,
         vector: Sequence[float],
+        colbert: Sequence[Sequence[float]] | None = None,
         filters: models.Filter | None = None,
-        mode: SearchMode = SearchMode.HYBRID,
+        mode: SearchMode = SearchMode.RERANK,
         limit: int = 10,
         per_proposition: int = 1,
     ) -> list[models.ScoredPoint]:
         """Return the best chunks, with at most a few from each proposition."""
         queries = {"dense": list(vector), "sparse": self.encode_sparse(text)}
-        if mode == SearchMode.HYBRID:
-            request = {
-                "prefetch": [
-                    models.Prefetch(
-                        query=query, using=using, filter=filters, limit=CANDIDATES
-                    )
-                    for using, query in queries.items()
-                ],
-                "query": models.RrfQuery(rrf=models.Rrf(k=RRF_K)),
-            }
+        both = [
+            models.Prefetch(query=query, using=using, filter=filters, limit=CANDIDATES)
+            for using, query in queries.items()
+        ]
+        fusion = models.RrfQuery(rrf=models.Rrf(k=RRF_K))
+
+        if mode == SearchMode.RERANK:
+            if colbert is None:
+                raise ValueError(
+                    "The rerank mode needs the ColBERT vectors of the question"
+                )
+            finalists = models.Prefetch(
+                prefetch=both, query=fusion, limit=RERANK_CANDIDATES
+            )
+            request = {"prefetch": finalists, "query": colbert, "using": "colbert"}
+        elif mode == SearchMode.HYBRID:
+            request = {"prefetch": both, "query": fusion}
         else:
             request = {
                 "query": queries[mode],

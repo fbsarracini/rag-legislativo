@@ -23,10 +23,24 @@ from rag_legislativo.search.store import COLLECTION, ChunkStore, SearchMode
 
 NOW = datetime.now(UTC)
 SCHOOL = [1.0, 0.1]
+WORD = [[0.0, 1.0]]
 
 
 def fake_embed(texts: Sequence[str]) -> np.ndarray:
     return np.array([[1.0, 0.1] if "escola" in text else [0.1, 1.0] for text in texts])
+
+
+def fake_embed_tokens(texts: Sequence[str]) -> list[np.ndarray]:
+    """Pretend to be ColBERT: one vector per word, and only "reforma" is different."""
+    return [
+        np.array(
+            [
+                [1.0, 0.0] if "reforma" in word else [0.0, 1.0]
+                for word in text.lower().split()
+            ]
+        )
+        for text in texts
+    ]
 
 
 def fake_sparse(text: str) -> models.SparseVector:
@@ -92,7 +106,9 @@ def session():
 
 @pytest.fixture
 def indexer(session, store) -> Indexer:
-    return Indexer(session, SemanticChunker(fake_embed), fake_embed, store)
+    return Indexer(
+        session, SemanticChunker(fake_embed), fake_embed, fake_embed_tokens, store
+    )
 
 
 def index_all(indexer: Indexer) -> int:
@@ -137,7 +153,7 @@ def test_indexing_again_replaces_the_old_chunks(indexer, store, session):
 )
 def test_filters(indexer, store, filters, expected):
     index_all(indexer)
-    points = store.search("escola", SCHOOL, filters.to_qdrant())
+    points = store.search("escola", SCHOOL, WORD, filters.to_qdrant())
     assert {point.payload["proposition_id"] for point in points} == expected
 
 
@@ -148,7 +164,7 @@ def test_broadcast_licenses_are_hidden_unless_requested(indexer, store, session)
     index_all(indexer)
 
     def found(filters: SearchFilters) -> set[int]:
-        points = store.search("escola", SCHOOL, filters.to_qdrant())
+        points = store.search("escola", SCHOOL, WORD, filters.to_qdrant())
         return {point.payload["proposition_id"] for point in points}
 
     assert found(SearchFilters()) == {2}
@@ -157,8 +173,8 @@ def test_broadcast_licenses_are_hidden_unless_requested(indexer, store, session)
 
 def test_each_proposition_appears_once_unless_requested(indexer, store):
     index_all(indexer)
-    assert len(store.search("escola", SCHOOL)) == 2
-    assert len(store.search("escola", SCHOOL, per_proposition=2)) == 4
+    assert len(store.search("escola", SCHOOL, WORD)) == 2
+    assert len(store.search("escola", SCHOOL, WORD, per_proposition=2)) == 4
 
 
 @pytest.mark.parametrize("mode", [SearchMode.SPARSE, SearchMode.HYBRID])
@@ -174,3 +190,17 @@ def test_bm25_treats_law_numbers_with_and_without_dot_as_the_same():
     assert bm25_document("Lei nº 9.504, de 1997").text == "Lei nº 9504, de 1997"
     assert bm25_document("R$ 1.250.000,00").text == "R$ 1250000,00"
     assert bm25_document("em 10.11.2026").text == "em 10.11.2026"
+
+
+def test_colbert_has_the_final_word(indexer, store):
+    index_all(indexer)
+    # BM25 prefers proposition 1 ("cria"), but the token vectors point to "reforma"
+    [hybrid, *_] = store.search("cria", SCHOOL, mode=SearchMode.HYBRID)
+    [rerank, *_] = store.search("cria", SCHOOL, [[1.0, 0.0]])
+    assert hybrid.payload["proposition_id"] == 1
+    assert rerank.payload["proposition_id"] == 2
+
+
+def test_rerank_requires_the_question_vectors(store):
+    with pytest.raises(ValueError, match="ColBERT"):
+        store.search("escola", SCHOOL)
