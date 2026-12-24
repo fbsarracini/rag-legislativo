@@ -10,7 +10,7 @@ from rag_legislativo.search.store import COLLECTION, ChunkStore
 from rag_legislativo.services.cleaning import is_broadcast_license
 
 # Change this number when the cleaning, the chunking or the header changes
-INDEX_VERSION = 1
+INDEX_VERSION = 2
 
 
 class Indexer:

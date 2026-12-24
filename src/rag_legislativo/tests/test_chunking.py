@@ -4,7 +4,12 @@ import numpy as np
 import pytest
 
 from rag_legislativo.indexing.chunking import SemanticChunker, estimate_tokens
-from rag_legislativo.indexing.paragraphs import Paragraph, Section, split_paragraphs
+from rag_legislativo.indexing.paragraphs import (
+    Paragraph,
+    Section,
+    drop_signatures,
+    split_paragraphs,
+)
 
 
 def fake_embed(texts: Sequence[str]) -> np.ndarray:
@@ -137,3 +142,14 @@ def test_broadcast_license_uses_only_the_summary(chunker):
     summary = "Aprova o ato que renova a permissão outorgada à Rádio X"
     [chunk] = chunker.chunk_proposition("PDL", summary, "texto longo " * 500)
     assert chunk.text == summary
+
+
+def test_signature_is_dropped_but_an_annex_is_kept():
+    reason = rationale(["O projeto é importante."])
+    signature = rationale(
+        ["Sala das Sessões, em ___ de 2026.", "FULANO", "Deputado Federal"]
+    )
+    annex = rationale(["ANEXO " + "palavra " * 60])
+
+    assert drop_signatures(reason + signature) == reason
+    assert drop_signatures(reason + signature + annex) == reason + signature + annex

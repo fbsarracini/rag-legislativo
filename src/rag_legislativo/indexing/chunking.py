@@ -6,7 +6,12 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.cluster import HDBSCAN
 
-from rag_legislativo.indexing.paragraphs import Paragraph, Section, split_paragraphs
+from rag_legislativo.indexing.paragraphs import (
+    Paragraph,
+    Section,
+    drop_signatures,
+    split_paragraphs,
+)
 from rag_legislativo.services.cleaning import is_broadcast_license, remove_noise
 
 Embedder = Callable[[Sequence[str]], np.ndarray]
@@ -49,7 +54,8 @@ class SemanticChunker:
         """Split a proposition, or use only its summary when that is enough."""
         if not full_text or is_broadcast_license(type, summary):
             return [Chunk(summary, Section.BILL)] if summary else []
-        return self.create_chunks(split_paragraphs(remove_noise(full_text)))
+        paragraphs = split_paragraphs(remove_noise(full_text))
+        return self.create_chunks(drop_signatures(paragraphs))
 
     def create_chunks(self, paragraphs: Sequence[Paragraph]) -> list[Chunk]:
         """Build the chunks, never mixing the bill with its rationale."""

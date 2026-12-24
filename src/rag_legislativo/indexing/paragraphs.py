@@ -19,6 +19,10 @@ STRUCTURE = re.compile(
     r"[\"“]?(Art\.\s*\d|§|Parágrafo único|[IVXLC]+\s*[-–—]|[a-z]\)\s|\[\.\.\.\])"
 )
 RATIONALE_TITLE = re.compile(r"JUSTIFICA(ÇÃO|ÇÕES|TIVA|TIVAS)\W*", re.IGNORECASE)
+SIGNATURE = re.compile(
+    r"Sala d[ae]s? (Sessões|Sessão|Comissão|Comissões|Reuniões)", re.IGNORECASE
+)
+MAX_SIGNATURE_LENGTH = 300
 SENTENCE_END = (".", ";", ":", "!", "?", "”", '"', "[...]")
 
 
@@ -62,3 +66,18 @@ def split_paragraphs(text: str) -> list[Paragraph]:
 
     close()
     return paragraphs
+
+
+def drop_signatures(paragraphs: list[Paragraph]) -> list[Paragraph]:
+    """Remove "Sala das Sessões, em..." and the names after it: the author is in the metadata."""
+    kept: list[Paragraph] = []
+    for section in Section:
+        part = [paragraph for paragraph in paragraphs if paragraph.section == section]
+        for index, paragraph in enumerate(part):
+            ending = sum(len(item.text) for item in part[index:])
+            # A long ending has more than names, like an annex, so it stays
+            if SIGNATURE.match(paragraph.text) and ending <= MAX_SIGNATURE_LENGTH:
+                part = part[:index]
+                break
+        kept.extend(part)
+    return kept
