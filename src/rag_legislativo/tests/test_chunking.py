@@ -26,6 +26,10 @@ def bill(texts: Sequence[str]) -> list[Paragraph]:
     return [Paragraph(text, Section.BILL) for text in texts]
 
 
+def rationale(texts: Sequence[str]) -> list[Paragraph]:
+    return [Paragraph(text, Section.RATIONALE) for text in texts]
+
+
 def test_split_paragraphs_joins_broken_lines():
     text = (
         "O CONGRESSO NACIONAL decreta:\n"
@@ -60,7 +64,7 @@ def test_subjects_are_separated_even_when_interleaved(chunker):
     texts = [
         f"{'escola' if i % 2 else 'trânsito'} {i} " + "palavra " * 30 for i in range(12)
     ]
-    chunks = chunker.create_chunks(bill([text.strip() for text in texts]))
+    chunks = chunker.create_chunks(rationale([text.strip() for text in texts]))
     assert len(chunks) > 1
     assert all(
         ("escola" in chunk.text) != ("trânsito" in chunk.text) for chunk in chunks
@@ -77,13 +81,40 @@ def test_no_paragraph_is_lost_or_repeated_and_budget_is_respected():
             f"item {i} " + "palavra " * int(rng.integers(1, 90)) for i in range(size)
         ]
         texts = [text.strip() for text in texts]
-        chunks = chunker.create_chunks(bill(texts))
+        chunks = chunker.create_chunks(rationale(texts))
         assert all(
             estimate_tokens(chunk.text) <= chunker.max_tokens for chunk in chunks
         )
         assert sorted(line for c in chunks for line in c.text.splitlines()) == sorted(
             texts
         )
+
+
+def test_bill_keeps_the_order_and_the_articles_together(chunker):
+    filler = " palavra" * 60
+    texts = [
+        f"Art. 1º Altera o Código.{filler * 2}",
+        f"Art. 2º Fica criado o crime.{filler}",
+        "Pena - reclusão, de 1 a 5 anos.",
+        f"§ 1º A pena é aumentada se:{filler}",
+        "I - houver vantagem;",
+        "II - houver robôs;",
+        "Art. 3º Entra em vigor.",
+    ]
+    chunks = [chunk.text.splitlines() for chunk in chunker.create_chunks(bill(texts))]
+    assert chunks == [texts[:1], texts[1:]]
+
+
+def test_long_article_repeats_its_opening_in_each_part(chunker):
+    opening = "Art. 1º São diretrizes da política:"
+    items = [f"{number} - diretriz{' palavra' * 50}" for number in range(12)]
+    chunks = chunker.create_chunks(bill([opening, *items]))
+
+    assert len(chunks) > 1
+    assert all(chunk.text.startswith(opening) for chunk in chunks)
+    assert all(estimate_tokens(chunk.text) <= chunker.max_tokens for chunk in chunks)
+    found = [line for c in chunks for line in c.text.splitlines() if line != opening]
+    assert found == items
 
 
 def test_long_paragraph_is_split_without_losing_words(chunker):

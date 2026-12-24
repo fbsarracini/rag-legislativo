@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     qdrant_url: str = "http://localhost:6333"
+    embedding_model: str = "BAAI/bge-m3"
 
     @property
     def postgres_url(self) -> URL:

@@ -12,6 +12,8 @@ from rag_legislativo.services.cleaning import is_broadcast_license, remove_noise
 Embedder = Callable[[Sequence[str]], np.ndarray]
 TokenCounter = Callable[[str], int]
 
+ARTICLE = re.compile(r"[\"“]?Art\.\s*\d")
+
 
 @dataclass(frozen=True)
 class Chunk:
@@ -59,23 +61,62 @@ class SemanticChunker:
                 if paragraph.section == section
                 for piece in self._split_long(paragraph.text)
             ]
-            chunks.extend(Chunk(text, section) for text in self._chunk_section(texts))
+            chunks.extend(
+                Chunk(text, section) for text in self._chunk_section(texts, section)
+            )
         return chunks
 
-    def _chunk_section(self, texts: list[str]) -> list[str]:
+    def _chunk_section(self, texts: list[str], section: Section) -> list[str]:
         if not texts:
             return []
         if self._fits(texts):
             return ["\n".join(texts)]
+        if section == Section.BILL:
+            return self._chunk_by_article(texts)
+        return self._chunk_by_meaning(texts)
 
+    def _chunk_by_article(self, texts: list[str]) -> list[str]:
+        """Keep the order of the law: a paragraph only makes sense under its article."""
+        articles: list[list[str]] = []
+        for text in texts:
+            if not articles or ARTICLE.match(text):
+                articles.append([])
+            articles[-1].append(text)
+
+        chunks: list[list[str]] = []
+        for article in articles:
+            if chunks and self._fits(chunks[-1] + article):
+                chunks[-1].extend(article)
+            else:
+                chunks.extend(self._split_article(article))
+        return ["\n".join(chunk) for chunk in chunks]
+
+    def _split_article(self, article: list[str]) -> list[list[str]]:
+        """Divide an article over the budget, repeating its first paragraph in each part."""
+        opening = article[0]
+        repeat = (
+            ARTICLE.match(opening)
+            and self.count_tokens(opening) <= self.max_tokens // 4
+        )
+
+        parts: list[list[str]] = [[]]
+        for text in article:
+            if parts[-1] and not self._fits([*parts[-1], text]):
+                parts.append(
+                    [opening] if repeat and self._fits([opening, text]) else []
+                )
+            parts[-1].append(text)
+        return parts
+
+    def _chunk_by_meaning(self, texts: list[str]) -> list[str]:
+        """Group the paragraphs by subject: good for the rationale, which is plain prose."""
         packed = [
             chunk for group in self._group(texts) for chunk in self._pack(group, texts)
         ]
         # Back to the order of the document, by the first paragraph of each chunk
         packed.sort(key=lambda chunk: chunk[0])
-        return self._merge_small(
-            [[texts[index] for index in chunk] for chunk in packed]
-        )
+        merged = self._merge_small(packed, texts)
+        return ["\n".join(texts[index] for index in sorted(chunk)) for chunk in merged]
 
     def _group(self, texts: list[str]) -> list[list[int]]:
         """Group the paragraphs by meaning, giving the orphans a second chance."""
@@ -122,19 +163,21 @@ class SemanticChunker:
             chunks[-1].append(index)
         return chunks
 
-    def _merge_small(self, chunks: list[list[str]]) -> list[str]:
+    def _merge_small(
+        self, chunks: list[list[int]], texts: list[str]
+    ) -> list[list[int]]:
         """Join very small chunks to the previous one: they say little alone."""
-        merged: list[list[str]] = []
+        merged: list[list[int]] = []
         for chunk in chunks:
-            if (
-                merged
-                and (self._is_small(merged[-1]) or self._is_small(chunk))
-                and self._fits(merged[-1] + chunk)
-            ):
-                merged[-1].extend(chunk)
-            else:
-                merged.append(chunk)
-        return ["\n".join(chunk) for chunk in merged]
+            if merged:
+                previous = [texts[index] for index in merged[-1]]
+                current = [texts[index] for index in chunk]
+                has_small = self._is_small(previous) or self._is_small(current)
+                if has_small and self._fits(previous + current):
+                    merged[-1].extend(chunk)
+                    continue
+            merged.append(list(chunk))
+        return merged
 
     def _split_long(self, text: str) -> list[str]:
         """Split a paragraph over the budget by sentences, or by words when needed."""

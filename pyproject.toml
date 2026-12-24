@@ -17,6 +17,7 @@ dependencies = [
     "pypdf>=7.4.2",
     "qdrant-client>=1.21.0",
     "scikit-learn>=1.10.0",
+    "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.10",
     "typer>=0.29.5",
     "uvicorn>=0.58.0",

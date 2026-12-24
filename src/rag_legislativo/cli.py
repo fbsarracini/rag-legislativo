@@ -151,3 +151,30 @@ def paragraphs(proposition_id: int) -> None:
 
     for number, paragraph in enumerate(split_paragraphs(text), start=1):
         typer.echo(f"[{number}] ({paragraph.section}) {paragraph.text}\n")
+
+
+@app.command()
+def chunks(proposition_id: int) -> None:
+    """Show how a proposition is split into chunks, using the real model."""
+    # PyTorch takes seconds to load, so only the commands that need it import it
+    from rag_legislativo.embeddings.dense import DenseEmbedder
+    from rag_legislativo.indexing.chunking import SemanticChunker
+
+    with create_session() as session:
+        proposition = session.get(Proposition, proposition_id)
+        if proposition is None:
+            typer.echo("Proposition not found")
+            raise typer.Exit(code=1)
+
+        embedder = DenseEmbedder(Settings().embedding_model)
+        typer.echo(f"Model loaded on: {embedder.device}\n")
+
+        chunker = SemanticChunker(embedder.embed, embedder.count_tokens)
+        result = chunker.chunk_proposition(
+            proposition.type, proposition.summary, proposition.full_text
+        )
+
+    for number, chunk in enumerate(result, start=1):
+        tokens = embedder.count_tokens(chunk.text)
+        typer.echo(f"=== Chunk {number} ({chunk.section}, {tokens} tokens) ===")
+        typer.echo(f"{chunk.text}\n")
