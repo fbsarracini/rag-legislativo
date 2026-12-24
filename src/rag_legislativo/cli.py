@@ -12,9 +12,11 @@ from rag_legislativo.db.session import create_session
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
 from rag_legislativo.services.ingestion import (
     pending_authors,
+    pending_details,
     politician_ids_by_source,
     save_authors,
     save_deputies,
+    save_details,
     save_parties,
     save_propositions,
 )
@@ -22,6 +24,7 @@ from rag_legislativo.sources.chamber import (
     create_client,
     fetch_authors,
     fetch_deputies,
+    fetch_details,
     fetch_propositions,
 )
 
@@ -119,3 +122,27 @@ def authors(limit: int | None = None) -> None:
     typer.echo(f"Authors that are not known deputies: {len(not_found)}")
     for name in sorted(not_found)[:10]:
         typer.echo(f"  {name}")
+
+
+@app.command()
+def details(limit: int | None = None, refresh: bool = False) -> None:
+    """Fetch the status and full text link of the propositions."""
+    saved = 0
+    failed = 0
+
+    with create_client() as client, create_session() as session:
+        propositions = pending_details(session, refresh)[:limit]
+
+        with typer.progressbar(propositions, label="Details") as progress:
+            for proposition in progress:
+                try:
+                    record = fetch_details(client, proposition.source_id)
+                except httpx.HTTPError:
+                    failed += 1
+                    continue
+                save_details(proposition, record)
+                session.commit()
+                saved += 1
+
+    typer.echo(f"Propositions updated: {saved}")
+    typer.echo(f"Failed (run again to retry): {failed}")

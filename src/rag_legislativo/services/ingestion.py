@@ -15,6 +15,7 @@ from rag_legislativo.db.models import (
 from rag_legislativo.sources.chamber import (
     AuthorRecord,
     DeputyRecord,
+    DetailsRecord,
     PropositionRecord,
 )
 
@@ -147,3 +148,23 @@ def save_authors(
     proposition.authorships = list(authorships.values())
     proposition.authors_fetched_at = datetime.now(UTC)
     return not_found
+
+
+def pending_details(session: Session, refresh: bool = False) -> list[Proposition]:
+    """Return the propositions without details, or all of them, oldest fetch first."""
+    query = select(Proposition).where(Proposition.house == CHAMBER)
+    if not refresh:
+        query = query.where(Proposition.details_fetched_at.is_(None))
+    query = query.order_by(
+        Proposition.details_fetched_at.asc().nulls_first(), Proposition.id
+    )
+    return list(session.scalars(query))
+
+
+def save_details(proposition: Proposition, record: DetailsRecord) -> None:
+    """Update the status and the full text link of a proposition."""
+    updated_at = record.status.updated_at
+    proposition.status = record.status.description
+    proposition.status_date = updated_at.date() if updated_at else None
+    proposition.full_text_url = record.full_text_url or None
+    proposition.details_fetched_at = datetime.now(UTC)

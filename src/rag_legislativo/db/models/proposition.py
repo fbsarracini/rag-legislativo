@@ -18,6 +18,10 @@ class Proposition(Base):
     year: Mapped[int]
     summary: Mapped[str | None]
     presented_on: Mapped[date] = mapped_column(index=True)
+    status: Mapped[str | None]
+    status_date: Mapped[date | None]
+    full_text_url: Mapped[str | None]
+    details_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     authors_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -25,6 +29,14 @@ class Proposition(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    @property
+    def official_url(self) -> str:
+        return (
+            "https://www.camara.leg.br/proposicoesWeb/fichadetramitacao"
+            f"?idProposicao={self.source_id}"
+        )
+
     authorships: Mapped[list["Authorship"]] = relationship(
         back_populates="proposition", cascade="all, delete-orphan"
     )

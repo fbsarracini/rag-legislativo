@@ -40,6 +40,16 @@ class AuthorRecord(BaseModel):
         return None
 
 
+class StatusRecord(BaseModel):
+    description: str | None = Field(alias="descricaoSituacao")
+    updated_at: datetime | None = Field(alias="dataHora")
+
+
+class DetailsRecord(BaseModel):
+    full_text_url: str | None = Field(alias="urlInteiroTeor")
+    status: StatusRecord = Field(alias="statusProposicao")
+
+
 def create_client() -> httpx.Client:
     return httpx.Client(timeout=30, headers={"Accept": "application/json"})
 
@@ -91,3 +101,10 @@ def fetch_authors(client: httpx.Client, proposition_id: str) -> list[AuthorRecor
     response = client.get(f"{BASE_URL}/proposicoes/{proposition_id}/autores")
     response.raise_for_status()
     return [AuthorRecord.model_validate(item) for item in response.json()["dados"]]
+
+
+def fetch_details(client: httpx.Client, proposition_id: str) -> DetailsRecord:
+    """Return the current status and the full text link of a proposition."""
+    response = client.get(f"{BASE_URL}/proposicoes/{proposition_id}")
+    response.raise_for_status()
+    return DetailsRecord.model_validate(response.json()["dados"])

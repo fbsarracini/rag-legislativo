@@ -5,15 +5,18 @@ from rag_legislativo.db.models import Authorship, Base, Mandate, Politician, Pro
 from rag_legislativo.services.ingestion import (
     normalize_name,
     pending_authors,
+    pending_details,
     politician_ids_by_source,
     save_authors,
     save_deputies,
+    save_details,
     save_propositions,
 )
 from rag_legislativo.sources.chamber import (
     BASE_URL,
     AuthorRecord,
     DeputyRecord,
+    DetailsRecord,
     PropositionRecord,
 )
 
@@ -108,3 +111,28 @@ def test_save_authors_links_deputies_and_reports_the_others():
             select(Authorship).where(Authorship.is_proposer)
         ).one()
         assert proposer.politician_id == politician_ids["1"]
+
+
+def test_save_details_updates_status_and_marks_as_fetched():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    details = DetailsRecord(
+        urlInteiroTeor="https://example.com/text.pdf",
+        statusProposicao={
+            "descricaoSituacao": "Aguardando Parecer",
+            "dataHora": "2026-11-10T12:01",
+        },
+    )
+
+    with Session(engine) as session:
+        save_propositions(session, [proposition(1, "Summary")])
+        session.commit()
+        [saved] = pending_details(session)
+        save_details(saved, details)
+        session.commit()
+
+        assert saved.status == "Aguardando Parecer"
+        assert saved.status_date.isoformat() == "2026-11-10"
+        assert saved.full_text_url == "https://example.com/text.pdf"
+        assert pending_details(session) == []
+        assert pending_details(session, refresh=True) == [saved]

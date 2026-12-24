@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors
+.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -43,3 +43,9 @@ ingest:    ## grava as proposições de um mês: make ingest month=2026-11
 
 authors:   ## busca os autores dos projetos pendentes
 	uv run rag authors
+
+details:   ## busca situação e link do texto dos projetos pendentes
+	uv run rag details
+
+refresh:   ## atualiza a situação de todos os projetos
+	uv run rag details --refresh
