@@ -168,7 +168,7 @@ def pending_details(session: Session, refresh: bool = False) -> list[Proposition
 def save_details(proposition: Proposition, record: DetailsRecord) -> None:
     """Update the status and the full text link of a proposition."""
     updated_at = record.status.updated_at
-    proposition.status = record.status.description
+    proposition.status = record.status.label
     proposition.status_date = updated_at.date() if updated_at else None
     if proposition.full_text_url != (record.full_text_url or None):
         proposition.full_text_url = record.full_text_url or None

@@ -1,6 +1,6 @@
 import httpx
 
-from rag_legislativo.sources.chamber import BASE_URL, fetch_deputies
+from rag_legislativo.sources.chamber import BASE_URL, StatusRecord, fetch_deputies
 
 
 def deputy(id: int, name: str, party: str) -> dict:
@@ -32,3 +32,12 @@ def test_fetch_deputies_follows_pagination():
     assert [record.name for record in records] == ["Ana", "Bia"]
     assert records[0].source_id == 1
     assert records[0].state == "SP"
+
+
+def test_status_uses_the_stage_when_there_is_no_situation():
+    status = {"descricaoTramitacao": "Distribuição", "dataHora": "2026-12-16T11:26"}
+    assert StatusRecord(**status, descricaoSituacao=None).label == "Distribuição"
+    assert (
+        StatusRecord(**status, descricaoSituacao="Aguardando Sanção").label
+        == "Aguardando Sanção"
+    )

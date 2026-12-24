@@ -1,7 +1,7 @@
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from rag_legislativo.db.models import Authorship, Politician, Proposition
+from rag_legislativo.db.models import Authorship, Party, Politician, Proposition
 from rag_legislativo.services.ingestion import normalize_name
 
 
@@ -20,7 +20,14 @@ def search_politicians(
     return list(session.scalars(query))
 
 
-def list_propositions(
+def find_party(session: Session, acronym: str) -> Party | None:
+    """Find a party by its acronym, ignoring case: "pcdob" finds "PCdoB"."""
+    return session.scalar(
+        select(Party).where(func.lower(Party.acronym) == acronym.lower())
+    )
+
+
+def list_politician_propositions(
     session: Session,
     politician_id: int,
     type: str | None = None,
@@ -30,13 +37,39 @@ def list_propositions(
     offset: int = 0,
 ) -> tuple[int, list[Proposition]]:
     """Return the total and one page of the propositions signed by a politician."""
-    query = (
-        select(Proposition)
-        .join(Authorship)
-        .where(Authorship.politician_id == politician_id)
+    signed = select(Authorship.proposition_id).where(
+        Authorship.politician_id == politician_id
     )
     if only_proposer:
-        query = query.where(Authorship.is_proposer)
+        signed = signed.where(Authorship.is_proposer)
+    return _page(session, signed, type, year, limit, offset)
+
+
+def list_party_propositions(
+    session: Session,
+    party_id: int,
+    type: str | None = None,
+    year: int | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[int, list[Proposition]]:
+    """Return the propositions whose proposers were in the party on the presentation date."""
+    proposed = select(Authorship.proposition_id).where(
+        Authorship.party_id == party_id, Authorship.is_proposer
+    )
+    return _page(session, proposed, type, year, limit, offset)
+
+
+def _page(
+    session: Session,
+    proposition_ids: Select[tuple[int]],
+    type: str | None,
+    year: int | None,
+    limit: int,
+    offset: int,
+) -> tuple[int, list[Proposition]]:
+    # "IN" counts each proposition once, even with many authors of the same party
+    query = select(Proposition).where(Proposition.id.in_(proposition_ids))
     if type:
         query = query.where(Proposition.type == type.upper())
     if year:

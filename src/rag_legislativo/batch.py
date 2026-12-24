@@ -5,8 +5,6 @@ import httpx
 import typer
 from sqlalchemy.orm import Session
 
-from rag_legislativo.db.models import Proposition
-
 
 @dataclass
 class BatchResult:
@@ -14,19 +12,19 @@ class BatchResult:
     failed: int = 0
 
 
-def run_batch(
+def run_batch[Item](
     session: Session,
-    propositions: Sequence[Proposition],
+    items: Sequence[Item],
     label: str,
-    action: Callable[[Proposition], None],
+    action: Callable[[Item], None],
 ) -> BatchResult:
-    """Apply an action to each proposition, saving one at a time."""
+    """Apply an action to each item, saving one at a time."""
     result = BatchResult()
 
-    with typer.progressbar(propositions, label=label) as progress:
-        for proposition in progress:
+    with typer.progressbar(items, label=label) as progress:
+        for item in progress:
             try:
-                action(proposition)
+                action(item)
             except httpx.HTTPError:
                 session.rollback()
                 result.failed += 1
@@ -34,6 +32,6 @@ def run_batch(
             session.commit()
             result.saved += 1
 
-    typer.echo(f"Propositions updated: {result.saved}")
+    typer.echo(f"Updated: {result.saved}")
     typer.echo(f"Failed (run again to retry): {result.failed}")
     return result

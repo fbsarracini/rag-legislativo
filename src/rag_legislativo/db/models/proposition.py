@@ -62,6 +62,7 @@ class Authorship(Base):
     politician_id: Mapped[int] = mapped_column(
         ForeignKey("politicians.id"), primary_key=True, index=True
     )
+    party_id: Mapped[int | None] = mapped_column(ForeignKey("parties.id"), index=True)
     signature_order: Mapped[int]
     is_proposer: Mapped[bool]
 

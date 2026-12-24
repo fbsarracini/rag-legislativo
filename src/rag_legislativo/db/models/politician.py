@@ -1,6 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rag_legislativo.db.models.base import Base
@@ -13,6 +13,7 @@ class Politician(Base):
     name: Mapped[str]
     normalized_name: Mapped[str] = mapped_column(index=True)
     birth_date: Mapped[date | None]
+    history_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     mandates: Mapped[list["Mandate"]] = relationship(back_populates="politician")
 

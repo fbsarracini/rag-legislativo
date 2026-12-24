@@ -5,7 +5,10 @@ from fastapi import APIRouter, HTTPException, Query
 from rag_legislativo.api.dependencies import SessionDep
 from rag_legislativo.api.schemas import PoliticianResponse, PropositionPage
 from rag_legislativo.db.models import Politician
-from rag_legislativo.services.queries import list_propositions, search_politicians
+from rag_legislativo.services.queries import (
+    list_politician_propositions,
+    search_politicians,
+)
 
 router = APIRouter(prefix="/v1/politicians", tags=["politicians"])
 
@@ -31,7 +34,7 @@ def propositions(
     if politician is None:
         raise HTTPException(status_code=404, detail="Politician not found")
 
-    total, items = list_propositions(
+    total, items = list_politician_propositions(
         session, politician_id, type, year, only_proposer, limit, offset
     )
     return {"politician": politician, "total": total, "items": items}

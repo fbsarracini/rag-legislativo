@@ -9,10 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from rag_legislativo.batch import run_batch
 from rag_legislativo.config.settings import Settings
-from rag_legislativo.db.models import Proposition
+from rag_legislativo.db.models import Politician, Proposition
 from rag_legislativo.db.session import create_session
 from rag_legislativo.indexing.paragraphs import split_paragraphs
-from rag_legislativo.services import ingestion
+from rag_legislativo.services import affiliations, ingestion
 from rag_legislativo.services.cleaning import remove_noise
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
 from rag_legislativo.sources import chamber
@@ -178,3 +178,22 @@ def chunks(proposition_id: int) -> None:
         tokens = embedder.count_tokens(chunk.text)
         typer.echo(f"=== Chunk {number} ({chunk.section}, {tokens} tokens) ===")
         typer.echo(f"{chunk.text}\n")
+
+
+@app.command()
+def parties(limit: int | None = None, max_age_days: int = 20) -> None:
+    """Fetch the party history of the deputies and fill the party of each author."""
+    with chamber.create_client() as client, create_session() as session:
+
+        def save(item: tuple[Politician, str]) -> None:
+            politician, source_id = item
+            records = chamber.fetch_history(client, source_id)
+            affiliations.save_history(session, politician, records)
+
+        pending = affiliations.pending_history(session, max_age_days)
+        run_batch(session, pending[:limit], "Parties", save)
+
+        missing = affiliations.assign_parties(session)
+        session.commit()
+
+    typer.echo(f"Authors without a party on the date: {missing}")

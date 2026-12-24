@@ -29,3 +29,17 @@ class PropositionPage(BaseModel):
     politician: PoliticianResponse
     total: int
     items: list[PropositionResponse]
+
+
+class PartyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    acronym: str
+    name: str | None
+
+
+class PartyPropositionPage(BaseModel):
+    party: PartyResponse
+    total: int
+    items: list[PropositionResponse]

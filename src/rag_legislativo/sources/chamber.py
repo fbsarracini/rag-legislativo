@@ -42,12 +42,29 @@ class AuthorRecord(BaseModel):
 
 class StatusRecord(BaseModel):
     description: str | None = Field(alias="descricaoSituacao")
+    stage: str | None = Field(alias="descricaoTramitacao", default=None)
     updated_at: datetime | None = Field(alias="dataHora")
+
+    @property
+    def label(self) -> str | None:
+        """Between two situations, the Chamber only informs the last stage."""
+        return self.description or self.stage
 
 
 class DetailsRecord(BaseModel):
     full_text_url: str | None = Field(alias="urlInteiroTeor")
     status: StatusRecord = Field(alias="statusProposicao")
+
+
+class HistoryRecord(BaseModel):
+    party: str | None = Field(alias="siglaPartido")
+    changed_at: datetime = Field(alias="dataHora")
+    description: str | None = Field(alias="descricaoStatus")
+
+    @property
+    def has_real_date(self) -> bool:
+        """The "start of the legislature" lines repeat one date for every legislature."""
+        return not (self.description or "").startswith("Nome no início")
 
 
 def create_client() -> httpx.Client:
@@ -117,3 +134,10 @@ def download_file(client: httpx.Client, url: str) -> bytes:
     response = client.get(url, headers={"Accept": "*/*"})
     response.raise_for_status()
     return response.content
+
+
+def fetch_history(client: httpx.Client, deputy_id: str) -> list[HistoryRecord]:
+    """Return the status changes of a deputy, including the party changes."""
+    response = client.get(f"{BASE_URL}/deputados/{deputy_id}/historico")
+    response.raise_for_status()
+    return [HistoryRecord.model_validate(item) for item in response.json()["dados"]]

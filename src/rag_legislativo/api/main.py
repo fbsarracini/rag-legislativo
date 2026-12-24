@@ -1,11 +1,12 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from rag_legislativo.api.routes import politicians
+from rag_legislativo.api.routes import parties, politicians
 
 app = FastAPI(title="RAG Legislativo", version="0.1.0")
 
 app.include_router(politicians.router)
+app.include_router(parties.router)
 
 
 class Health(BaseModel):
