@@ -35,3 +35,13 @@ def test_is_broadcast_license():
     assert not is_broadcast_license("PDL", "Susta os efeitos do Decreto nº 1")
     assert not is_broadcast_license("PL", "Aprova o ato que")
     assert not is_broadcast_license("PDL", None)
+
+
+def test_remove_noise_drops_page_numbers_but_keeps_other_numbers():
+    text = "a atividade jornalística,\n2\nmas traçando uma linha\nnos termos da Lei nº\n150\n3"
+    assert remove_noise(text).splitlines() == [
+        "a atividade jornalística,",
+        "mas traçando uma linha",
+        "nos termos da Lei nº",
+        "150",
+    ]

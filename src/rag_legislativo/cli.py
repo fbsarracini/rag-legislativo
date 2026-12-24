@@ -11,7 +11,9 @@ from rag_legislativo.batch import run_batch
 from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Proposition
 from rag_legislativo.db.session import create_session
+from rag_legislativo.indexing.paragraphs import split_paragraphs
 from rag_legislativo.services import ingestion
+from rag_legislativo.services.cleaning import remove_noise
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
 from rag_legislativo.sources import chamber
 
@@ -135,3 +137,17 @@ def texts(limit: int | None = None) -> None:
 
     for name, count in statuses.most_common():
         typer.echo(f"  {name}: {count}")
+
+
+@app.command()
+def paragraphs(proposition_id: int) -> None:
+    """Show how the text of a proposition is split into paragraphs."""
+    with create_session() as session:
+        proposition = session.get(Proposition, proposition_id)
+        if proposition is None or not proposition.full_text:
+            typer.echo("Proposition not found or without text")
+            raise typer.Exit(code=1)
+        text = remove_noise(proposition.full_text)
+
+    for number, paragraph in enumerate(split_paragraphs(text), start=1):
+        typer.echo(f"[{number}] ({paragraph.section}) {paragraph.text}\n")
