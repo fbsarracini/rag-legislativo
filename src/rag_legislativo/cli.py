@@ -21,6 +21,7 @@ from rag_legislativo.search.store import ChunkStore, SearchMode
 from rag_legislativo.services import affiliations, ingestion
 from rag_legislativo.services.cleaning import remove_noise
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
+from rag_legislativo.services.report import build_report
 from rag_legislativo.sources import chamber
 
 app = typer.Typer(no_args_is_help=True)
@@ -323,3 +324,19 @@ def evaluate(path: Path = Path("evaluation/questions.json"), limit: int = 10) ->
         typer.echo(f"{mode.value:<10}{mean_recall:>12.2f}{mean_rank:>8.2f}")
         for problem in problems:
             typer.echo(problem)
+
+
+@app.command()
+def report(month: str, full: bool = False) -> None:
+    """Write the report of a month (YYYY-MM) to reports/."""
+    with create_session() as session:
+        try:
+            content = build_report(session, month, full)
+        except ValueError as error:
+            typer.echo(f"ERROR - {error}")
+            raise typer.Exit(code=1) from error
+
+    path = Path("reports") / f"{month}.md"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    typer.echo(f"Report saved to {path}")

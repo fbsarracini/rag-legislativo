@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from rag_legislativo.db.models import Mandate, Party, Proposition
 from rag_legislativo.indexing.chunking import Embedder, SemanticChunker
-from rag_legislativo.search.store import COLLECTION, ChunkStore
+from rag_legislativo.search.store import COLLECTION_NAME, ChunkStore
 from rag_legislativo.services.cleaning import is_broadcast_license
 
 # Change this number when the cleaning, the chunking or the header changes
@@ -85,7 +85,7 @@ class Indexer:
     def fingerprint(self, proposition: Proposition) -> str:
         """Summarize everything that goes to the index, to know when it changed."""
         content = [
-            COLLECTION,
+            COLLECTION_NAME,
             INDEX_VERSION,
             self.metadata(proposition),
             proposition.summary,

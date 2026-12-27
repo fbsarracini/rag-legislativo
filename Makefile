@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh texts sync parties index
+.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh texts sync parties index report
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -60,3 +60,6 @@ index:     ## envia ao Qdrant o que é novo ou mudou
 	uv run rag index
 
 sync: ingest authors details texts parties index ## faz tudo de um mês: make sync month=2026-11
+
+report:    ## gera o relatório do mês: make report month=2026-11
+	uv run rag report $(month)

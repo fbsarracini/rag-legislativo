@@ -19,7 +19,7 @@ from rag_legislativo.indexing.chunking import SemanticChunker
 from rag_legislativo.indexing.indexer import Indexer
 from rag_legislativo.search.filters import SearchFilters
 from rag_legislativo.search.sparse import bm25_document
-from rag_legislativo.search.store import COLLECTION, ChunkStore, SearchMode
+from rag_legislativo.search.store import COLLECTION_NAME, ChunkStore, SearchMode
 
 NOW = datetime.now(UTC)
 SCHOOL = [1.0, 0.1]
@@ -130,12 +130,12 @@ def test_only_changed_propositions_are_indexed_again(indexer, session):
 
 def test_indexing_again_replaces_the_old_chunks(indexer, store, session):
     index_all(indexer)
-    assert store.client.count(COLLECTION).count == 4
+    assert store.client.count(COLLECTION_NAME).count == 4
 
     proposition = session.get(Proposition, 1)
     proposition.full_text = "Art. 1º Cria escola."
     indexer.index(proposition)
-    assert store.client.count(COLLECTION).count == 3
+    assert store.client.count(COLLECTION_NAME).count == 3
 
 
 @pytest.mark.parametrize(

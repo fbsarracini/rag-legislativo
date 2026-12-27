@@ -7,7 +7,7 @@ from qdrant_client import QdrantClient, models
 from rag_legislativo.search.sparse import bm25_document
 
 ALIAS = "proposition_chunks"
-COLLECTION = f"{ALIAS}_v3"
+COLLECTION_NAME = f"{ALIAS}_v3"
 
 CANDIDATES = 100
 RERANK_CANDIDATES = 50
@@ -56,10 +56,10 @@ class ChunkStore:
 
     def prepare(self, dimension: int) -> None:
         """Create the collection and its indexes, if they do not exist yet."""
-        if self.client.collection_exists(COLLECTION):
+        if self.client.collection_exists(COLLECTION_NAME):
             return
         self.client.create_collection(
-            COLLECTION,
+            COLLECTION_NAME,
             vectors_config={
                 "dense": models.VectorParams(
                     size=dimension, distance=models.Distance.COSINE
@@ -83,7 +83,7 @@ class ChunkStore:
             },
         )
         for field, schema in INDEXED_FIELDS.items():
-            self.client.create_payload_index(COLLECTION, field, schema)
+            self.client.create_payload_index(COLLECTION_NAME, field, schema)
 
     def activate(self) -> None:
         """Point the alias, used by the search, to the current collection."""
@@ -99,7 +99,7 @@ class ChunkStore:
         actions.append(
             models.CreateAliasOperation(
                 create_alias=models.CreateAlias(
-                    collection_name=COLLECTION, alias_name=ALIAS
+                    collection_name=COLLECTION_NAME, alias_name=ALIAS
                 )
             )
         )
@@ -132,10 +132,10 @@ class ChunkStore:
         # Small requests: the ColBERT vectors of a long text would pass the size limit
         for start in range(0, len(points), POINTS_PER_REQUEST):
             self.client.upsert(
-                COLLECTION, points[start : start + POINTS_PER_REQUEST], wait=True
+                COLLECTION_NAME, points[start : start + POINTS_PER_REQUEST], wait=True
             )
         self.client.delete(
-            COLLECTION,
+            COLLECTION_NAME,
             models.Filter(
                 must=[
                     match("proposition_id", proposition_id),
