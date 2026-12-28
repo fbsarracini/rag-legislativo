@@ -4,11 +4,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 import typer
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
 
+from rag_legislativo.answering.interpreter import interpret as interpret_question
+from rag_legislativo.answering.pipeline import answer
 from rag_legislativo.batch import run_batch
 from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Politician, Proposition
@@ -340,3 +343,30 @@ def report(month: str, full: bool = False) -> None:
     path.parent.mkdir(exist_ok=True)
     path.write_text(content, encoding="utf-8")
     typer.echo(f"Report saved to {path}")
+
+
+@app.command()
+def interpret(text: str) -> None:
+    """Show how a question is understood."""
+    settings = Settings()
+    with httpx.Client(timeout=30) as client:
+        question = interpret_question(
+            client, settings.groq_api_key, settings.groq_model, text
+        )
+    typer.echo(question.model_dump_json(indent=2))
+
+
+@app.command()
+def ask(text: str) -> None:
+    """Answer a question using the database."""
+    settings = Settings()
+    with httpx.Client(timeout=30) as client:
+        question = interpret_question(
+            client, settings.groq_api_key, settings.groq_model, text
+        )
+
+    with create_session() as session:
+        result = answer(session, question)
+        typer.echo(result.message)
+        for item in result.items[:10]:
+            typer.echo(f"- {item.type} {item.number}/{item.year}: {item.official_url}")

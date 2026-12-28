@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
     qdrant_url: str = "http://localhost:6333"
     embedding_model: str = "BAAI/bge-m3"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
 
     @property
     def postgres_url(self) -> URL:
