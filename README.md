@@ -23,8 +23,20 @@ responde perguntas em português, com link para a fonte oficial.
 ```
 API da Câmara ──> Postgres ──> chunking + embeddings ──> Qdrant
 
-pergunta ──> Groq (interpreta) ──┬── contagem, lista, situação ──> Postgres
-                                 └── assunto ──> Qdrant ──> Groq (escreve a resposta)
+pergunta ──> Sistema ──> Groq (interpreta: devolve um JSON)
+                │
+                ▼
+         Sistema decide
+                │
+                ├── contagem, lista, situação ──> Postgres ──> resposta
+                │
+                └── assunto ──> Qdrant (busca os trechos)
+                                   │
+                                   ▼
+                                Postgres (dados atuais)
+                                   │
+                                   ▼
+                                Groq (escreve) ──> resposta + fontes
 ```
 
 O **Postgres** é a fonte da verdade. O **Qdrant** é um índice que pode ser recriado a partir
