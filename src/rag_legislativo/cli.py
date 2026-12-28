@@ -10,11 +10,9 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
 
-from rag_legislativo.answering.context import build_context
 from rag_legislativo.answering.interpreter import interpret as interpret_question
-from rag_legislativo.answering.pipeline import answer
-from rag_legislativo.answering.resolver import find_politician
-from rag_legislativo.answering.writer import write_answer
+from rag_legislativo.answering.retrieval import load_retriever
+from rag_legislativo.answering.service import answer_question
 from rag_legislativo.batch import run_batch
 from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Politician, Proposition
@@ -27,7 +25,6 @@ from rag_legislativo.search.store import ChunkStore, SearchMode
 from rag_legislativo.services import affiliations, ingestion
 from rag_legislativo.services.cleaning import remove_noise
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
-from rag_legislativo.services.queries import find_party
 from rag_legislativo.services.report import build_report
 from rag_legislativo.sources import chamber
 
@@ -364,64 +361,18 @@ def interpret(text: str) -> None:
 def ask(text: str) -> None:
     """Answer a question using the database and the search."""
     settings = Settings()
-    key, model = settings.groq_api_key, settings.groq_model
+
+    def retrieve(query, filters):
+        return load_retriever(settings.embedding_model, settings.qdrant_url)(
+            query, filters
+        )
 
     with httpx.Client(timeout=60) as client, create_session() as session:
-        question = interpret_question(client, key, model, text)
-
-        if question.intent != "search":
-            result = answer(session, question)
-            typer.echo(result.message)
-            for item in result.items[:10]:
-                typer.echo(
-                    f"- {item.type} {item.number}/{item.year}: {item.official_url}"
-                )
-            return
-
-        person = party = None
-        if question.politician:
-            person = find_politician(session, question.politician)
-            if isinstance(person, str):
-                typer.echo(person)
-                return
-        if question.party:
-            party = find_party(session, question.party)
-            if party is None:
-                typer.echo(f"Não encontrei o partido {question.party}.")
-                return
-
-        from rag_legislativo.embeddings.colbert import ColbertEmbedder
-        from rag_legislativo.embeddings.dense import DenseEmbedder
-
-        embedder = DenseEmbedder(settings.embedding_model)
-        query = question.topic or text
-        [vector] = embedder.embed([query])
-        [tokens] = ColbertEmbedder(embedder.model, settings.embedding_model).embed(
-            [query]
+        result = answer_question(
+            session, client, settings.groq_api_key, settings.groq_model, text, retrieve
         )
-        filters = SearchFilters(
-            party=party.acronym if party else None,
-            politician_id=person.id if person else None,
-            type=question.bill_type,
-            year=question.year,
-        )
-        points = ChunkStore(QdrantClient(url=settings.qdrant_url)).search(
-            query,
-            vector.tolist(),
-            tokens.tolist(),
-            filters.to_qdrant(),
-            SearchMode.RERANK,
-            limit=5,
-            per_proposition=2,
-        )
-        context, items = build_context(
-            session, [p.payload for p in points], question.month
-        )
-        if not items:
-            typer.echo("Não encontrei projetos sobre isso com esses filtros.")
-            return
-
-        typer.echo(write_answer(client, key, model, text, context))
-        typer.echo("\nFontes consultadas:")
-        for item in items:
+        typer.echo(result.text)
+        if result.sources:
+            typer.echo("\nFontes:")
+        for item in result.sources:
             typer.echo(f"- {item.type} {item.number}/{item.year}: {item.official_url}")
