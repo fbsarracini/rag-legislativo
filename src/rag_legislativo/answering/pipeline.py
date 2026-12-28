@@ -6,9 +6,9 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from rag_legislativo.answering.interpreter import Question
-from rag_legislativo.db.models import Authorship, Politician, Proposition
+from rag_legislativo.answering.resolver import find_politician
+from rag_legislativo.db.models import Authorship, Proposition
 from rag_legislativo.services.cleaning import is_broadcast_license
-from rag_legislativo.services.ingestion import normalize_name
 from rag_legislativo.services.queries import find_party
 from rag_legislativo.services.report import TEST_SUMMARIES
 
@@ -22,7 +22,9 @@ class Result:
 def answer(session: Session, question: Question) -> Result:
     """Answer the questions that Postgres alone can solve."""
     if question.intent == "search" or question.topic:
-        return Result("Busca por assunto ainda não disponível (passo 19C).")
+        return Result(
+            "Não sei contar nem listar por assunto: a busca traz só os mais relevantes."
+        )
     if question.intent == "status":
         return _status(session, question)
     return _list(session, question)
@@ -53,19 +55,11 @@ def _list(session: Session, question: Question) -> Result:
     authorship = [Authorship.is_proposer]
 
     if question.politician:
-        name = normalize_name(question.politician)
-        people = session.scalars(
-            select(Politician).where(Politician.normalized_name.contains(name))
-        ).all()
-        exact = [person for person in people if person.normalized_name == name]
-        people = exact or people
-        if not people:
-            return Result(f"Não encontrei {question.politician} entre os deputados.")
-        if len(people) > 1:
-            names = ", ".join(sorted(person.name for person in people)[:10])
-            return Result(f"Há mais de um deputado com esse nome: {names}.")
-        authorship.append(Authorship.politician_id == people[0].id)
-        filters.append(people[0].name)
+        person = find_politician(session, question.politician)
+        if isinstance(person, str):
+            return Result(person)
+        authorship.append(Authorship.politician_id == person.id)
+        filters.append(person.name)
 
     if question.party:
         party = find_party(session, question.party)
