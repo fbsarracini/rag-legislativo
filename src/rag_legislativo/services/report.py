@@ -73,6 +73,37 @@ def _by_type(items: Sequence[Proposition]) -> Counter:
     return Counter(item.type for item in items)
 
 
+def _topics(items: Sequence[Proposition]) -> list[str]:
+    """Count and list the propositions of each topic, the biggest first."""
+    groups: dict[str, list[Proposition]] = {}
+    for item in items:
+        if item.topic:
+            groups.setdefault(item.topic, []).append(item)
+    if not groups:
+        return []
+
+    ordered = sorted(
+        groups.items(), key=lambda pair: (pair[0] == "Outros", -len(pair[1]), pair[0])
+    )
+    lines = [
+        "",
+        "## Assuntos",
+        "",
+        "Classificação feita por IA a partir da ementa; pode errar.",
+    ]
+    lines += ["", "| Assunto | Projetos |", "|---|---|"]
+    lines += [f"| {topic} | {len(group)} |" for topic, group in ordered]
+    missing = len(items) - sum(len(group) for group in groups.values())
+    if missing:
+        lines.append(f"| Sem classificação | {missing} |")
+    for topic, group in ordered:
+        links = ", ".join(
+            f"[{i.type} {i.number}/{i.year}]({i.official_url})" for i in group
+        )
+        lines += ["", f"### {topic}", "", links]
+    return lines
+
+
 def build_report(session: Session, month: str, full: bool = False) -> str:
     """Render the report of a month as Markdown."""
     regular, licenses = load_month(session, month)
@@ -123,6 +154,7 @@ def build_report(session: Session, month: str, full: bool = False) -> str:
         extra = f" {old} | {current - old:+d} |" if has_before else ""
         lines.append(f"| {name} | {current} |{extra}")
 
+    lines += _topics(regular)
     lines += [
         "",
         "## Partidos",

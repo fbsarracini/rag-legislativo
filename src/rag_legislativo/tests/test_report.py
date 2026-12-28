@@ -66,3 +66,13 @@ def test_report_of_empty_month_fails(session):
 
 def test_previous_month_crosses_the_year():
     assert previous_month("2027-01") == "2026-12"
+
+
+def test_report_groups_by_topic(session):
+    assert "## Assuntos" not in build_report(session, "2026-11")
+    session.query(Proposition).filter_by(number=2).update({"topic": "Saúde"})
+    session.commit()
+
+    report = build_report(session, "2026-11")
+    assert "| Saúde | 1 |" in report
+    assert "| Sem classificação | 1 |" in report

@@ -1,3 +1,4 @@
+import time
 from calendar import monthrange
 from collections import Counter
 from datetime import datetime
@@ -25,7 +26,8 @@ from rag_legislativo.search.store import ChunkStore, SearchMode
 from rag_legislativo.services import affiliations, ingestion
 from rag_legislativo.services.cleaning import remove_noise
 from rag_legislativo.services.db_health_check import check_postgres, check_qdrant
-from rag_legislativo.services.report import build_report
+from rag_legislativo.services.report import build_report, load_month
+from rag_legislativo.services.topics import BATCH_SIZE, classify
 from rag_legislativo.sources import chamber
 
 app = typer.Typer(no_args_is_help=True)
@@ -376,3 +378,33 @@ def ask(text: str) -> None:
             typer.echo("\nFontes:")
         for item in result.sources:
             typer.echo(f"- {item.type} {item.number}/{item.year}: {item.official_url}")
+
+
+@app.command()
+def topics(month: str, limit: int | None = None) -> None:
+    """Classify the propositions of a month (YYYY-MM) that have no topic yet."""
+    settings = Settings()
+
+    with httpx.Client(timeout=60) as client, create_session() as session:
+        regular, _ = load_month(session, month)
+        pending = [item for item in regular if item.topic is None][:limit]
+        typer.echo(f"To classify: {len(pending)}")
+
+        for start in range(0, len(pending), BATCH_SIZE):
+            if start:
+                time.sleep(35)  # keeps under the tokens per minute of the free plan
+            batch = pending[start : start + BATCH_SIZE]
+            try:
+                found = classify(
+                    client, settings.groq_api_key, settings.groq_model, batch
+                )
+            except (httpx.HTTPError, ValueError) as error:
+                typer.echo(f"ERROR - {error}. Run again to continue.")
+                raise typer.Exit(code=1) from error
+
+            for item in batch:
+                item.topic = found.get(item.id)
+            session.commit()
+            typer.echo(
+                f"Classified: {min(start + BATCH_SIZE, len(pending))}/{len(pending)}"
+            )
