@@ -117,9 +117,6 @@ make topics month=AAAA-MM
 make report month=AAAA-MM
 ```
 
-- O Postgres nunca é zerado, porque guarda o histórico para comparar meses.
-- Depois do `reset-index`, a busca por assunto cobre só o mês novo. Contagens e listas
-  continuam cobrindo todos.
 
 ## Desenvolvimento
 
