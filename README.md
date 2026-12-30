@@ -135,7 +135,8 @@ make report month=AAAA-MM
 ```bash
 make lint
 make test
-uv run rag evaluate      # compara os modos de busca
+make evaluate            # compara os modos de busca e salva em evaluation/results/
+uv run rag evaluate      # só o resumo, sem salvar
 ```
 
 Respostas ao usuário em português.

@@ -1,8 +1,16 @@
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from rag_legislativo.search.evaluation import load_cases, recall, reciprocal_rank
+from rag_legislativo.search.evaluation import (
+    EvaluationCase,
+    describe_result,
+    load_cases,
+    recall,
+    reciprocal_rank,
+    save_result,
+)
 from rag_legislativo.search.question import format_law_numbers
 
 
@@ -26,6 +34,35 @@ def test_metrics():
     assert recall([], {"a"}) == 0
     assert reciprocal_rank(["x", "a"], {"a"}) == 0.5
     assert reciprocal_rank(["x"], {"a"}) == 0
+
+
+def test_describe_result():
+    case = EvaluationCase("question", {"a", "b", "z"})
+    assert describe_result(case, ["x", "b", "a"]) == [
+        "    question",
+        "        expected: b (#2), a (#3), z (not found)",
+        "        found:    1. x, 2. ***b***, 3. ***a***",
+    ]
+    assert describe_result(case, [])[-1] == "        found:    nothing"
+
+
+def test_save_result(tmp_path):
+    path = save_result(
+        tmp_path / "results",
+        ["mode", "dense"],
+        now=datetime(2026, 12, 30, 16, 5, 9),
+        limit=10,
+        questions=17,
+    )
+    assert path == tmp_path / "results" / "2026-12-30-160509.txt"
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "date:      2026-12-30 16:05:09",
+        "limit:     10",
+        "questions: 17",
+        "",
+        "mode",
+        "dense",
+    ]
 
 
 def test_evaluation_file_is_valid():

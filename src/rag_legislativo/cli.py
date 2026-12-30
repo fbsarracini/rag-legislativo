@@ -19,7 +19,13 @@ from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Politician, Proposition
 from rag_legislativo.db.session import create_session
 from rag_legislativo.indexing.paragraphs import split_paragraphs
-from rag_legislativo.search.evaluation import load_cases, recall, reciprocal_rank
+from rag_legislativo.search.evaluation import (
+    describe_result,
+    load_cases,
+    recall,
+    reciprocal_rank,
+    save_result,
+)
 from rag_legislativo.search.filters import SearchFilters
 from rag_legislativo.search.question import format_law_numbers
 from rag_legislativo.search.store import ChunkStore, SearchMode
@@ -294,7 +300,16 @@ def search(
 
 
 @app.command()
-def evaluate(path: Path = Path("evaluation/questions.json"), limit: int = 10) -> None:
+def evaluate(
+    path: Path = Path("evaluation/questions.json"),
+    limit: int = 10,
+    details: Annotated[
+        bool, typer.Option(help="Show what each question found and where.")
+    ] = False,
+    output: Annotated[
+        Path | None, typer.Option(help="Folder where the result is also saved.")
+    ] = None,
+) -> None:
     """Compare the search modes using questions with known answers."""
     from rag_legislativo.embeddings.colbert import ColbertEmbedder
     from rag_legislativo.embeddings.dense import DenseEmbedder
@@ -310,9 +325,16 @@ def evaluate(path: Path = Path("evaluation/questions.json"), limit: int = 10) ->
     tokens = [matrix.tolist() for matrix in colbert.embed(questions)]
     filters = SearchFilters().to_qdrant()
 
-    typer.echo(f"\n{'mode':<10}{'recall@' + str(limit):>12}{'MRR':>8}")
+    lines = []
+
+    def show(line: str) -> None:
+        typer.echo(line)
+        lines.append(line)
+
+    typer.echo()
+    show(f"{'mode':<10}{'recall@' + str(limit):>12}{'MRR':>8}")
     for mode in SearchMode:
-        recalls, ranks, problems = [], [], []
+        recalls, ranks, notes = [], [], []
         for case, question, vector, matrix in zip(
             cases, questions, vectors, tokens, strict=True
         ):
@@ -323,13 +345,25 @@ def evaluate(path: Path = Path("evaluation/questions.json"), limit: int = 10) ->
             ]
             recalls.append(recall(found, case.relevant))
             ranks.append(reciprocal_rank(found, case.relevant))
-            if ranks[-1] < 1:
-                problems.append(f"    not first ({ranks[-1]:.2f}): {case.question}")
+            if details:
+                notes.extend(describe_result(case, found))
+            elif ranks[-1] < 1:
+                notes.append(f"    not first ({ranks[-1]:.2f}): {case.question}")
 
         mean_recall, mean_rank = sum(recalls) / len(cases), sum(ranks) / len(cases)
-        typer.echo(f"{mode.value:<10}{mean_recall:>12.2f}{mean_rank:>8.2f}")
-        for problem in problems:
-            typer.echo(problem)
+        show(f"{mode.value:<10}{mean_recall:>12.2f}{mean_rank:>8.2f}")
+        for note in notes:
+            show(note)
+
+    if output:
+        saved = save_result(
+            output,
+            lines,
+            now=datetime.now(),
+            limit=limit,
+            questions=len(cases),
+        )
+        typer.echo(f"\nResult saved to {saved}")
 
 
 @app.command()

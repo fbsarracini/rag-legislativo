@@ -1,4 +1,4 @@
-.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh texts sync parties index report topics
+.PHONY: up down ps logs psql api status test lint migration migrate deputies ingest authors details refresh texts sync parties index report topics evaluate
 
 up:       ## sobe os bancos
 	docker compose up -d
@@ -66,3 +66,6 @@ report:    ## gera o relatório do mês: make report month=2026-11
 
 topics:    ## classifica os assuntos do mês: make topics month=2026-11
 	uv run rag topics $(month)
+
+evaluate:  ## compara os modos de busca e salva em evaluation/results/
+	uv run rag evaluate --details --output evaluation/results
