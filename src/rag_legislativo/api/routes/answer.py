@@ -4,8 +4,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from rag_legislativo.answering.answer_service import Retriever, answer_question
 from rag_legislativo.answering.retrieval import load_retriever
-from rag_legislativo.answering.service import Retriever, answer_question
 from rag_legislativo.api.dependencies import SessionDep
 from rag_legislativo.config.settings import Settings
 

@@ -4,8 +4,9 @@ from functools import lru_cache
 
 from qdrant_client import QdrantClient
 
-from rag_legislativo.answering.service import Retriever
+from rag_legislativo.answering.answer_service import Retriever
 from rag_legislativo.search.filters import SearchFilters
+from rag_legislativo.search.question import format_law_numbers
 from rag_legislativo.search.store import ChunkStore, SearchMode
 
 
@@ -20,6 +21,7 @@ def load_retriever(model_name: str, qdrant_url: str) -> Retriever:
     store = ChunkStore(QdrantClient(url=qdrant_url))
 
     def retrieve(query: str, filters: SearchFilters) -> list[dict]:
+        query = format_law_numbers(query)
         [vector] = embedder.embed([query])
         [tokens] = colbert.embed([query])
         points = store.search(

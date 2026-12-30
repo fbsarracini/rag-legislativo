@@ -11,9 +11,9 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ApiException
 from sqlalchemy.exc import SQLAlchemyError
 
+from rag_legislativo.answering.answer_service import answer_question
 from rag_legislativo.answering.interpreter import interpret as interpret_question
 from rag_legislativo.answering.retrieval import load_retriever
-from rag_legislativo.answering.service import answer_question
 from rag_legislativo.batch import run_batch
 from rag_legislativo.config.settings import Settings
 from rag_legislativo.db.models import Politician, Proposition

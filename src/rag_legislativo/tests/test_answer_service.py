@@ -1,6 +1,6 @@
 from datetime import date
 
-from rag_legislativo.answering.service import cited
+from rag_legislativo.answering.answer_service import cited
 from rag_legislativo.db.models import Proposition
 
 
